@@ -28,12 +28,12 @@ function memDb() {
   return { db, DB: { prepare: prep, batch: async s => Promise.all(s.map(x => x.run())) } };
 }
 
-test('configure: example config -> password mode, no integrations, no cron; validation catches missing ids', () => {
+test('configure: example config -> password mode, no integrations, every-minute AI-queue cron; validation catches missing ids', () => {
   const { wrangler, errors, secrets } = buildWrangler(example);
   assert.deepEqual(errors.filter(e => !/resources\./.test(e)), []);
   assert.equal(errors.filter(e => /resources\./.test(e)).length, 3, 'd1/kv ids are required for a real deploy');
   assert.equal(wrangler.vars.AUTH_MODE, 'password'); assert.equal(wrangler.vars.INTEGRATIONS, '');
-  assert.equal(wrangler.triggers, undefined); assert.deepEqual(secrets, ['SESSION_SECRET', 'PASSWORD_HASH']);
+  assert.deepEqual(wrangler.triggers, { crons: ['* * * * *'] }); assert.deepEqual(secrets, ['SESSION_SECRET', 'PASSWORD_HASH']);
   const local = buildWrangler(example, { local: true });
   assert.deepEqual(local.errors, []); assert.equal(local.wrangler.d1_databases[0].database_id, 'local-dev-only');
 });
@@ -51,7 +51,7 @@ test('configure: integrations, auth modes and their secrets', () => {
   r = buildWrangler(c);
   assert.deepEqual(r.errors, []);
   assert.equal(r.wrangler.vars.INTEGRATIONS, 'push,home_assistant,research_worker');
-  assert.deepEqual(r.wrangler.triggers, { crons: ['0 * * * *'] });
+  assert.deepEqual(r.wrangler.triggers, { crons: ['* * * * *'] });
   assert.deepEqual(r.secrets, ['SESSION_SECRET', 'OIDC_CLIENT_SECRET', 'VAPID_PRIVATE_KEY', 'HA_TOKEN', 'RESEARCH_WORKER_TOKEN']);
   assert.deepEqual(secretsFor('none', []), ['SESSION_SECRET']);
   c.auth.mode = 'bogus'; assert.ok(buildWrangler(c).errors.some(e => /auth\.mode/.test(e)));

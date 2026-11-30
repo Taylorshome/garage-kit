@@ -14,6 +14,7 @@ import { mockAi } from './ai-mock.js';
 import { enabled, haNotify, notify, setNotifyOrigin } from './notify.js';
 import { applyMileageReply } from './mileage.js';
 import { deliverReceiptNotices, runScheduled } from './scheduled.js';
+import { runQueuedAi } from './scan-analysis.js';
 import { HttpError, esc, json, page, randomToken, safeEqual, setTimezone } from './util.js';
 
 const CSP = [
@@ -272,8 +273,20 @@ export default {
     catch (e) { console.error('email handler failed', e.stack || e); }
     try { await deliverReceiptNotices(env); } catch (e) { console.warn('receipt notice failed', e.message); }
   },
+  // Cron (scripts/configure.mjs): "* * * * *" works the AI queue (scan analyses, then scan-code first checks; an idle
+  // run is two small D1 queries) every minute, and the hourly job (src/scheduled.js) at minute 0. Older wrangler.jsonc
+  // files with only "0 * * * *" still get both, once an hour. Docker runs the queue itself (docker/server.mjs).
   async scheduled(event, env, ctx) {
     configure(env, '');
-    ctx.waitUntil(runScheduled(env, new Date(event.scheduledTime)).catch(e => console.error('scheduled failed', e.stack || e)));
+    const when = new Date(event.scheduledTime);
+    const jobs = [runQueuedAi(env).catch(e => console.error('AI queue failed', e.stack || e))];
+    if (event.cron === '0 * * * *' || when.getUTCMinutes() === 0) jobs.push(runScheduled(env, when).catch(e => console.error('scheduled failed', e.stack || e)));
+    ctx.waitUntil(Promise.all(jobs));
   },
 };
+
+/** Docker: one pass over the AI queue, called by docker/server.mjs through src/docker.js (POST /__garage/queue). */
+export async function runAiQueue(env) {
+  configure(env, '');
+  return runQueuedAi(env);
+}

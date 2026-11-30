@@ -3,6 +3,44 @@
 All notable changes to Garage kit. Versions follow [semantic versioning](https://semver.org); each release has a
 Docker image at `ghcr.io/taylorshome/garage-kit:<version>` and a GitHub Release with these notes.
 
+## [0.2.1] - 2026-11-30
+
+Scan analysis, and the mechanic's first checks for scan-tool codes.
+
+### Added
+- **Scan analysis**: every scan report on a vehicle gets an AI read of the whole report: a one-line headline, **safe
+  to drive** (yes / caution / no, as a colored pill), how the codes connect (often one shared cause), each code's
+  meaning and likely causes for that vehicle, checks cheapest first, what the freeze frame and readiness monitors say,
+  and what changed since the previous scan. It is marked AI-generated, and any code the AI mentions that isn't on
+  the scan is dropped. Shown on the Scans tab (**Analyze** / **Analyze again**; the tab updates by itself every 15 s
+  while one runs), in MCP `get_car` (`latest_scan.analysis`), and, on Cloudflare, in the email reply. A scan with codes
+  also queues one deep-research job on its most urgent code to-do.
+- **First checks for scan-code to-dos**: each new "Diagnose P0xxx" to-do gets the mechanic's first-checks note (the
+  same box as symptoms), written for that code and including the scan analysis. It shows "Waiting for the mechanic"
+  until the scan analysis is done; older code to-dos get an "Ask the mechanic about P0xxx" button.
+- Both run in the **background**, so refreshing or closing the page can't cut them off: uploads, inbox assign and
+  Analyze only queue the work. Docker starts it right after the scan lands (and checks once a minute); Cloudflare
+  runs it from a cron trigger every minute. A run cut off mid-way is retried after 15 minutes, at most 3 times, one
+  scan at a time; a running analysis is never queued twice.
+- Works with **local models** (Ollama, qwen3 and similar): the analysis tolerates `<think>` blocks, code fences,
+  prose around the JSON, trailing commas and small shape differences, gets a large token budget (12,000) with
+  `reasoning_effort: low` where the provider accepts it (Workers AI, the Claude API as effort; OpenAI-compatible
+  servers only with `AI_SEND_REASONING_EFFORT=1`), and falls back cleanly to "Analysis failed" + **Analyze again**.
+- `AI_PROVIDER=mock` (tests, the demo) answers scan analyses too.
+
+### Changed
+- Cloudflare: `wrangler.jsonc` now always has one cron trigger, `* * * * *` (was `0 * * * *`, and only with a
+  notification integration). The extra minutes only check the AI queue (two small D1 queries when it's empty); the
+  hourly job (reminders, research sweep) still runs at minute 0.
+
+### Upgrade notes
+- One new migration, `0016_scan_analysis.sql` (adds columns to `scans`; nothing is changed or removed). **Docker**
+  applies it on start after copying `/data/state` to `/data/backups/<time>-before-0016_scan_analysis/`; on `:0.2` or
+  `:latest`, just pull and re-create the container (Unraid: Check for Updates). **Cloudflare**: the update skill, or
+  `npm run deploy` (it re-runs configure, which adds the every-minute cron, applies the migration and deploys).
+- Scans from before the upgrade show "Not analyzed yet" with an **Analyze** button; existing code to-dos are left
+  as they were (use "Ask the mechanic about ...").
+
 ## [0.2.0] - 2026-11-24
 
 Motorcycles, side-by-sides (UTVs) and ATVs, with engine hours.

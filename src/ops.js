@@ -154,7 +154,7 @@ export const FIRST_CHECKS_MAX_TOKENS = 8000;   // reasoning counts against this 
 export const AI_STALE_SEC = 5 * 60;           // "pending" longer than this = the background job died (e.g. waitUntil cut off)
 
 /**
- * The symptom's "first things to check" note, through robustAnswer (continue/retry/fallback + timeouts).
+ * The "first things to check" note on a symptom or a scan-code to-do, through robustAnswer (continue/retry/fallback + timeouts).
  * ok -> ai_status done; still cut off -> ai_status truncated with the partial note (UI: "cut off, tap to continue",
  * which calls this again with { continue: true }); failed -> ai_status error + ai_error, and any earlier good note is kept.
  */
@@ -165,8 +165,22 @@ export async function aiFirstChecks(env, todoId, { continue: cont = false } = {}
   let result;
   try {
     const { text } = await carContext(env, t.car_id, { query: [{ text: t.title, weight: 1 }, { text: t.notes || '', weight: 0.6 }] });
-    const ask = `New symptom just reported${t.reporter ? ` by ${t.reporter}` : ''}${t.mileage ? ` at ${t.mileage.toLocaleString('en-US')} miles` : ''}:
-"""${t.notes}"""
+    // Scan-code to-dos (from a scan report) get a code-specific ask that includes the scan's AI analysis for that code.
+    const isCode = t.dtc_code && t.type !== 'symptom';
+    let scanNote = '';
+    if (isCode) {
+      const sc = await env.DB.prepare('SELECT s.analysis FROM scans s JOIN scan_codes c ON c.scan_id = s.id WHERE s.car_id = ?1 AND c.code = ?2 AND s.analysis IS NOT NULL ORDER BY s.received_at DESC LIMIT 1').bind(t.car_id, t.dtc_code).first();
+      try {
+        const a = sc ? JSON.parse(sc.analysis) : null;
+        const c = a?.codes?.find(x => x.code === t.dtc_code);
+        if (a) scanNote = `\nFrom the scan analysis (AI): ${a.headline}${a.connection ? ` How the codes connect: ${a.connection}` : ''}${c ? ` This code: ${c.meaning}${c.likely_causes?.length ? `; likely ${c.likely_causes.join('; ')}` : ''}.` : ''}`;
+      } catch { /* old or odd analysis JSON: skip it */ }
+    }
+    const ask = `${isCode
+      ? `Scan code ${t.dtc_code} came up on a scan of this vehicle${t.mileage ? ` at ${t.mileage.toLocaleString('en-US')} miles` : ''}. To-do: "${t.title}". Notes:
+"""${t.notes || ''}"""${scanNote}`
+      : `New symptom just reported${t.reporter ? ` by ${t.reporter}` : ''}${t.mileage ? ` at ${t.mileage.toLocaleString('en-US')} miles` : ''}:
+"""${t.notes}"""`}
 
 Reply in under 250 words, markdown:
 1. **First things to check, cheapest first**: a numbered list; each item = what to check, how (plain words), and rough cost.
@@ -185,6 +199,23 @@ Use the research findings and history above and cite them briefly; mark anything
   }
   await env.DB.prepare('UPDATE todos SET ai_note = ?1, ai_status = ?2, ai_model = ?3, ai_error = NULL, ai_updated_at = ?4 WHERE id = ?5')
     .bind(result.text.slice(0, 8000), result.status === 'ok' ? 'done' : 'truncated', result.model, nowSec(), todoId).run();
+}
+
+/** Background first checks (the queue in src/scan-analysis.js runQueuedAi): claims 'queued' to-dos (scan codes), high priority first. */
+export async function runQueuedFirstChecks(env, max = 3) {
+  if (aiOff(env)) return 0;
+  // A code to-do waits while its scan is still being analyzed (its first checks read that analysis).
+  const { results } = await env.DB.prepare(`SELECT id FROM todos WHERE ai_status = 'queued' AND status = 'open'
+      AND NOT EXISTS (SELECT 1 FROM scans s JOIN scan_codes c ON c.scan_id = s.id WHERE s.car_id = todos.car_id AND c.code = todos.dtc_code AND s.analysis_status IN ('queued', 'running'))
+    ORDER BY priority = 'high' DESC, created_at LIMIT ?1`).bind(max).all();
+  let ran = 0;
+  for (const { id } of results) {
+    const claim = await env.DB.prepare("UPDATE todos SET ai_status = 'pending', ai_updated_at = ?1 WHERE id = ?2 AND ai_status = 'queued'").bind(nowSec(), id).run();
+    if (!claim.meta?.changes) continue;
+    ran++;
+    try { await aiFirstChecks(env, id); } catch (e) { console.error('queued first checks', id, e.message); }
+  }
+  return ran;
 }
 
 /** Mark first-checks notes stuck in "pending" (the background job was cut off) as errors, so the UI offers "Try again". */

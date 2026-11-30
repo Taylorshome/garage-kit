@@ -4,7 +4,8 @@ The second way to host the garage, next to [Cloudflare](../README.md#choose-how-
 Worker code** as the Cloudflare deploy, in [workerd](https://github.com/cloudflare/workerd) (Cloudflare's
 open-source Workers runtime) through [Miniflare](https://github.com/cloudflare/workers-sdk/tree/main/packages/miniflare),
 the engine `wrangler dev` uses. A small Node server in front adds what Cloudflare otherwise provides: database
-migrations, the hourly job, an outbound network filter, proxy handling, email-in by IMAP and a health check.
+migrations, the hourly job, the background AI queue (scan analyses), an outbound network filter, proxy handling,
+email-in by IMAP and a health check.
 
 Everything lives in one folder mounted at `/data`:
 
@@ -14,7 +15,7 @@ Everything lives in one folder mounted at `/data`:
 | `/data/secrets.json` | generated session key, VAPID (push) keys, research-worker token (mode 600) |
 | `/data/backups/` | automatic copies of `state/` taken before an upgrade migrates the database, and `garage backup` dumps |
 
-Images: `ghcr.io/taylorshome/garage-kit:<version>` (e.g. `0.2.0`), `:<major.minor>` (e.g. `0.2`) and `:latest`,
+Images: `ghcr.io/taylorshome/garage-kit:<version>` (e.g. `0.2.1`), `:<major.minor>` (e.g. `0.2`) and `:latest`,
 for linux/amd64 and linux/arm64 (Raspberry Pi 4/5 with a 64-bit OS works).
 
 > **Not professional advice.** This information comes from AI and online research, not a certified mechanic. Verify
@@ -101,7 +102,7 @@ All optional except a password (in password mode). Secrets: also as `NAME_FILE`.
 | `OUTBOUND_ALLOW_HOSTS` | | Extra private hosts the app may call (comma list), see [Security](#security) |
 | `MAX_UPLOAD_MB` | `60` | Largest request body |
 | `BACKUPS_KEEP` | `10` | Automatic pre-migration copies kept |
-| `CRON` | `on` | `off` stops the hourly job |
+| `CRON` | `on` | `off` stops the hourly job (reminders, research sweep). The AI queue (scan analyses) is separate: it runs whenever AI is on |
 | `LOG_LEVEL` | `info` | `debug` shows workerd's own logs |
 
 ## HTTPS
@@ -140,8 +141,8 @@ or `127.0.0.1:8787:8787`): anyone reaching the port directly could fake the forw
 
 ## AI
 
-The in-app mechanic, the "first things to check" note on new symptoms, guided diagnosis plans written by AI, and
-reading receipts and scan reports use the AI provider. Research (recalls, TSBs, known issues) is always done by your
+The in-app mechanic, the "first things to check" note on new symptoms and scan-code to-dos, guided diagnosis plans
+written by AI, the scan analysis, and reading receipts and scan reports use the AI provider. Research (recalls, TSBs, known issues) is always done by your
 own Claude, not by this setting.
 
 | `AI_PROVIDER` | Cost | Set |
@@ -154,6 +155,15 @@ own Claude, not by this setting.
 Every provider goes through the same safety net as on Cloudflare: a cut-off answer is continued, an empty one
 retried, then the fallback model takes over, with timeouts throughout; failures show up in `/api/health`.
 PDF receipts and reports are turned into text inside the container (no AI needed); photos need a vision model.
+
+**Scan analysis and scan-code first checks run in the background.** Right after a scan report lands (upload, inbox
+assign, **Analyze**, email-in) the server starts the analysis with the chat model, then writes the mechanic's first
+checks for each new code to-do; it also checks once a minute for anything left over. The Scans tab updates by
+itself. A run cut off by a restart is picked up again after 15 minutes (at most 3 tries); a model that doesn't return
+usable JSON shows "Analysis failed" with **Analyze again**. Local models work: `<think>` blocks, code fences and prose
+around the JSON are ignored. `reasoning_effort` is only sent to an OpenAI-compatible server with
+`AI_SEND_REASONING_EFFORT=1` (only for a server that accepts it, e.g. OpenAI's reasoning models; others may reject
+the request), so nothing extra is needed for Ollama.
 
 ### Ollama (on the same Unraid box or another machine)
 ```bash
@@ -213,6 +223,7 @@ kit doesn't do that.
 ```bash
 docker compose pull && docker compose up -d         # or: docker pull ghcr.io/taylorshome/garage-kit:0.2, re-create
 ```
+`:latest` and `:0.2` move to each new 0.2.x release; pulling and re-creating the container is the whole upgrade.
 Unraid: Docker tab → **Check for Updates** → apply. On start the container compares the database with the image's
 migrations; when there are new ones it copies `/data/state` to `/data/backups/<time>-before-<migration>/` first,
 then applies them (each in one transaction). Migrations only add tables and columns. Pin `:0.2` (bug fixes) or an

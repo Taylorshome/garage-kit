@@ -584,3 +584,7 @@ body.has-noauth-warning .site-disclaimer { margin-bottom: 140px; }
 .fl-sump { margin-bottom: 4px; font-weight: 600; }
 .water-note { border-left: 3px solid #4aa3ff; padding: 10px 12px; }
 .vin-field .btn { white-space: nowrap; }
+.scan-analysis { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.scan-analysis .code { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: var(--amber); }
+.scan-analysis ol, .scan-analysis ul { margin: .2em 0 .6em; padding-left: 1.3em; }
+.ai-off .scan-analysis, .ai-off [data-act="analyze"] { display: none !important; }

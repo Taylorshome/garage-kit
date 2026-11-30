@@ -49,7 +49,8 @@ What gets sent (also listed in Settings -> Notifications):
 - research results and research failures (once);
 - receipts that arrived by email (once each);
 - health alerts from the optional health check.
-An hourly cron trigger runs this (added to `wrangler.jsonc` only when a notification integration is on).
+The cron trigger runs this at minute 0 of every hour. (Since 0.2.1 `wrangler.jsonc` always has one trigger, `* * * * *`:
+the other minutes only check the AI queue for scan analyses and scan-code first checks.)
 
 ## Email-in
 Forward receipts (shop invoices, parts orders, photos) and scan-tool reports to an address on your own domain.

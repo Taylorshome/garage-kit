@@ -94,7 +94,9 @@ export function buildWrangler(c, { local = false, mockAi = false } = {}) {
     ...(mockAi ? {} : { ai: { binding: 'AI' } }),
   };
   if (mockAi) w.vars.AI_MOCK = '1';
-  if (ints.some(k => ['push', 'email', 'home_assistant', 'research_worker'].includes(k))) w.triggers = { crons: ['0 * * * *'] };
+  // Every minute: the AI queue (scan analyses, scan-code first checks; an idle run is two small D1 queries). The hourly
+  // job (reminders, research sweep) runs from the same trigger at minute 0 (src/index.js scheduled).
+  w.triggers = { crons: ['* * * * *'] };
   if (on('email') && (I.email.notify_to || []).length) w.send_email = [{ name: 'NOTIFY_EMAIL', allowed_destination_addresses: I.email.notify_to }];
   return { wrangler: w, errors, secrets: secretsFor(mode, ints) };
 }

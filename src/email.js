@@ -3,10 +3,11 @@
 // allowlisted sender -> postal-mime parse -> raw + attachments to storage -> PDF/HTML to text (AI.toMarkdown)
 // -> AI extraction (VIN, vehicle, mileage, date, DTCs, readiness, freeze frame) -> match car -> to-dos -> reply.
 import PostalMime from 'postal-mime';
-import { parseJsonLoose, runWithFallback, textOf } from './ai.js';
+import { aiOff, parseJsonLoose, runWithFallback, textOf } from './ai.js';
 import { putBlob, putFile, safeName } from './store.js';
 import { newId, nowSec } from './util.js';
 import { RECEIPT_TYPES, createReceipt, emailKind } from './receipts.js';
+import { analysisReplyLines, analyzeScan, markAnalysisRunning, queueAnalysis } from './scan-analysis.js';
 
 // Absolute links in replies: set per request (index.js) from APP_ORIGIN.
 let ORIGIN = '';
@@ -164,9 +165,12 @@ export async function applyScanToCar(env, scan, car) {
       await env.DB.prepare('UPDATE todos SET notes = ?1 WHERE id = ?2').bind(`${existing.notes ? existing.notes + '\n' : ''}${line}`.slice(-8000), existing.id).run();
     } else {
       const id = newId();
-      await env.DB.prepare("INSERT INTO todos (id, car_id, title, notes, priority, status, dtc_code, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7)")
+      // ai_status 'queued': the background queue writes the mechanic's first checks once the scan analysis is done
+      // (src/ops.js runQueuedFirstChecks); with AI off there is no note at all
+      await env.DB.prepare("INSERT INTO todos (id, car_id, title, notes, priority, status, dtc_code, created_at, ai_status) VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6, ?7, ?8)")
         .bind(id, car.id, `Diagnose ${c.code}${c.description ? ` (${c.description})` : ''}`.slice(0, 200),
-          `${line}\nAsk the mechanic tab for what to check first. Code descriptions from the scan tool; verify before buying parts.`, c.code.startsWith('P03') || c.code.startsWith('P02') ? 'high' : 'medium', c.code, nowSec()).run();
+          `${line}\n${aiOff(env) ? 'Ask the mechanic tab for what to check first. ' : ''}Code descriptions from the scan tool; verify before buying parts.`, c.code.startsWith('P03') || c.code.startsWith('P02') ? 'high' : 'medium', c.code, nowSec(),
+          aiOff(env) ? null : 'queued').run();
       created.push(c.code);
     }
   }
@@ -176,7 +180,9 @@ export async function applyScanToCar(env, scan, car) {
 
 /**
  * Shared pipeline for emailed and uploaded reports.
- * input: { from, subject, text, html, attachments:[{filename,mimeType,content}], rawBytes?, forceCar? }
+ * input: { from, subject, text, html, attachments:[{filename,mimeType,content}], rawBytes?, forceCar?, analyze? }
+ * analyze: 'inline' tries the scan analysis right away (the Cloudflare email reply includes it) and queues it if that
+ * fails; anything else just queues it (uploads, Docker) for the background queue (src/scan-analysis.js runQueuedAi).
  */
 export async function processReport(env, input) {
   const scanId = newId();
@@ -229,7 +235,20 @@ export async function processReport(env, input) {
     .bind(newId(), scanId, c.code, c.description, c.module, c.status)));
   let createdTodos = [];
   if (match.car) createdTodos = await applyScanToCar(env, { id: scanId, received_at: nowSec(), scan_date: x.scan_date, mileage: x.mileage }, match.car);
-  return { scan_id: scanId, car: match.car ? { id: match.car.id, nickname: match.car.nickname } : null, match_how: match.how, vin: x.vin, vehicle: x.vehicle, mileage: x.mileage, codes: x.codes, new_todos: createdTodos, notes };
+  let analysis = null;
+  if (match.car && !aiOff(env)) {
+    if (input.analyze === 'inline') {
+      // Marked running first, so the queue and the code to-dos' first checks wait for it. If it fails (or this handler
+      // is cut off while it is 'running'), the background queue retries it.
+      await markAnalysisRunning(env, scanId);
+      try { analysis = await analyzeScan(env, scanId, { requestedBy: input.from || 'scan', inline: true }); } catch (e) { console.error('scan analysis', e.message); analysis = { error: e.message }; }
+      if (!analysis || analysis.error) await env.DB.prepare("UPDATE scans SET analysis_status = 'queued' WHERE id = ?1 AND analysis_status != 'done'").bind(scanId).run();
+    } else {
+      await queueAnalysis(env, scanId);
+      analysis = { queued: true };
+    }
+  }
+  return { analysis, scan_id: scanId, car: match.car ? { id: match.car.id, nickname: match.car.nickname } : null, match_how: match.how, vin: x.vin, vehicle: x.vehicle, mileage: x.mileage, codes: x.codes, new_todos: createdTodos, notes };
 }
 
 // ---------- the email() handler ----------
@@ -265,6 +284,7 @@ export function replyText(r) {
   for (const c of r.codes.slice(0, 30)) lines.push(`  ${c.code}${c.description ? ` - ${c.description}` : ''}${c.module ? ` [${c.module}]` : ''}`);
   if (r.new_todos.length) lines.push(`New to-dos: ${r.new_todos.map(c => `Diagnose ${c}`).join(', ')}`);
   for (const n of r.notes) lines.push(`Note: ${n}`);
+  lines.push(...analysisReplyLines(r.analysis));
   lines.push('', ORIGIN || 'Open the garage app to see it.');
   return lines.join('\n');
 }
@@ -314,6 +334,8 @@ export async function handleEmail(message, env) {
   if (kind === 'receipt') return handleReceiptEmail(message, env, parsed, { from, attachments });
   const r = await processReport(env, {
     from, subject: parsed.subject || '', text: parsed.text || '', html: parsed.html || '', attachments, rawBytes,
+    // Cloudflare replies to the sender, so the reply can carry the analysis; Docker (IMAP) sends no reply: queue it
+    analyze: env.GARAGE_RUNTIME === 'docker' ? 'queue' : 'inline',
   });
   console.log(`email processed scan=${r.scan_id} car=${r.car?.nickname || 'unmatched'} codes=${r.codes.map(c => c.code).join(',')}`);
   try { await sendReply(message, env, parsed.subject, replyText(r)); console.log('reply sent'); }

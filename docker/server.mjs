@@ -5,8 +5,9 @@
 //   /data/backups/    automatic copies of state/ taken before new migrations run
 //   /data/secrets.json generated session key, VAPID keys, research-worker token (0600)
 // This Node process owns the public port and forwards to workerd on 127.0.0.1. It adds what Cloudflare gives a
-// deployed Worker for free: migrations on start, the hourly cron, an outbound SSRF filter, client IP / proxy
-// handling, IMAP email-in, /healthz and a graceful shutdown.
+// deployed Worker for free: migrations on start, the hourly cron, the AI queue (scan analyses and scan-code first
+// checks, run right after a scan lands and once a minute), an outbound SSRF filter, client IP / proxy handling, IMAP
+// email-in, /healthz and a graceful shutdown.
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { accessSync, constants, cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync, unlinkSync } from 'node:fs';
@@ -149,6 +150,7 @@ async function handle(req, res) {
   const ac = new AbortController();
   res.on('close', () => { if (!res.writableFinished) ac.abort(); });
   const r = await mf.dispatchFetch(`${proto}://${host}${raw}`, { method: req.method, headers, body: hasBody ? req : undefined, duplex: 'half', redirect: 'manual', signal: ac.signal });
+  if (req.method === 'POST' && r.status < 300 && QUEUE_KICK.test(pathname)) setImmediate(kickQueue);   // a scan landed or was (re)queued
   const out = {};
   for (const [k, v] of r.headers) { if (k === 'set-cookie' || k === 'content-length' || k === 'transfer-encoding') continue; out[k] = v; }
   const cookies = r.headers.getSetCookie();
@@ -178,13 +180,15 @@ async function deliverEmail(raw, { from }) {
   const q = new URLSearchParams({ from: from || returnPath(Buffer.from(raw)), to: cfg.vars.MAIL_ADDRESS || '' });
   const r = await internal(`/__garage/email?${q}`, { method: 'POST', body: raw, headers: { 'Content-Type': 'message/rfc822' } }, 600_000);
   if (!r.ok) throw new Error(`worker returned ${r.status}`);
-  return r.json();
+  const out = await r.json();
+  setImmediate(kickQueue);   // an emailed scan report: analyze it now (Docker sends no reply, so it is queued, not inline)
+  return out;
 }
 
 // ---------------------------------------------------------------- admin port for the kit's scripts (inside the container only)
 const adminServer = startAdmin({ port: Number(process.env.ADMIN_PORT || 8788), tokenFile: join(DATA, '.admin-token'), getDb: () => mf.getD1Database('DB'), runScheduled: () => runCron(new Date()), deliverEmail, log });
 
-// ---------------------------------------------------------------- hourly cron (same as the Cloudflare trigger "0 * * * *")
+// ---------------------------------------------------------------- hourly cron (the Cloudflare trigger's minute-0 run)
 let cronTimer = null;
 async function runCron(when) {
   try { const w = await mf.getWorker(); const r = await w.scheduled({ cron: '0 * * * *', scheduledTime: when }); if (r?.outcome && r.outcome !== 'ok') log.warn(`scheduled run: ${r.outcome}`); return r; }
@@ -196,6 +200,31 @@ function scheduleCron() {
 }
 if (S.cron) scheduleCron();
 
+// ---------------------------------------------------------------- AI queue (scan analyses, scan-code first checks)
+// On Cloudflare an every-minute cron works this queue. Here there is no 30 s waitUntil limit, so the server starts it
+// right after a scan lands (upload, inbox assign, Analyze, email-in) and checks once a minute for anything left over
+// (a run cut off by a restart is picked up again after 15 minutes). One pass at a time; a kick during a pass makes
+// another pass follow. An idle check is two small SQLite queries. Independent of CRON (that is the hourly job).
+const QUEUE_KICK = /^\/api\/(cars\/[\w-]+\/scans|scans\/[\w-]+\/(assign|analyze))$/;
+const aiOn = cfg.vars.AI_PROVIDER !== 'none';
+let queueBusy = false, queueAgain = false, queueTimer = null;
+async function kickQueue() {
+  if (!aiOn || closing) return;
+  if (queueBusy) { queueAgain = true; return; }
+  queueBusy = true;
+  try {
+    for (let pass = 0; pass < 50 && !closing; pass++) {
+      queueAgain = false;
+      const r = await internal('/__garage/queue', { method: 'POST' }, 30 * 60_000);
+      const j = r.ok ? await r.json() : {};
+      if (!r.ok) log.warn(`AI queue: worker returned ${r.status}`);
+      if (!(j.analyses || j.first_checks) && !queueAgain) break;
+    }
+  } catch (e) { if (!closing) log.warn(`AI queue: ${e.message}`); }
+  finally { queueBusy = false; }
+}
+if (aiOn) { queueTimer = setInterval(kickQueue, 60_000); setImmediate(kickQueue); }
+
 // ---------------------------------------------------------------- IMAP email-in
 const imap = S.imap ? startImap(S.imap, { log, deliver: deliverEmail }) : null;
 
@@ -205,6 +234,7 @@ async function shutdown(sig) {
   closing = true;
   log.log(`${sig}: shutting down (waiting for ${inflight} request(s))`);
   clearTimeout(cronTimer);
+  clearInterval(queueTimer);
   server.close();
   adminServer.close();
   await imap?.stop();

@@ -1,4 +1,5 @@
-// Hourly cron (wrangler.jsonc "triggers", added by scripts/configure.mjs when a notification integration is on).
+// Hourly job: the minute-0 run of the cron trigger (wrangler.jsonc "triggers", from scripts/configure.mjs; src/index.js
+// scheduled), or the Docker server's hourly timer.
 // Every run: research queue sweep (stuck jobs requeued / failed -> announced once) and emailed-receipt notices.
 // At NOTIFY_HOUR local time (default 8): the daily "what's due" reminder (each item at most once a week unless its
 // status changes) and the Home Assistant due sensor. On the 1st of the month at that hour: the monthly mileage check

@@ -385,7 +385,7 @@ function pollAi(ids) {
     if (location.hash !== here || document.querySelector('.modal-back')) return pollAi(ids);
     pollCount++;
     const states = await Promise.all(ids.map(id => api(`/api/todos/${id}`).catch(() => null)));
-    if (states.some(s => s && s.ai_status !== 'pending')) { pollCount = 0; render(); } else pollAi(ids);
+    if (states.some(s => s && s.ai_status !== 'pending' && s.ai_status !== 'queued')) { pollCount = 0; render(); } else pollAi(ids);
   }, 5000);
 }
 
@@ -881,16 +881,22 @@ async function tabTodo(el, d, reload) {
   const guideLinks = {};
   if (pgd.data) for (const t of d.todos) guideLinks[t.id] = guidesFor(t, pgd.data.guides);
   const sym = t => {
-    if (t.type !== 'symptom') return '';
+    // scan-code to-dos get the same first-checks box (written in the background after the scan analysis)
+    const isCode = t.dtc_code && t.type !== 'symptom';
+    if (t.type !== 'symptom' && !isCode) return '';
+    if (isCode) return t.ai_status ? aiBox(t) : (t.status === 'open' ? `<div class="ai-note"><div class="who">Mechanic's first checks</div><button class="btn sm" data-act="reask">Ask the mechanic about ${h(t.dtc_code)}</button></div>` : '');
     const sy = t.symptom || {};
     const tags = [...(sy.kind || []).map(k => KINDS[k]), ...(sy.when || []).map(k => WHENS[k]), ...(sy.where || []).map(k => WHERES[k])].filter(Boolean);
     return `${tags.length ? `<div>${tags.map(x => `<span class="chip">${h(x)}</span>`).join('')}</div>` : ''}
       <div class="small muted">Reported ${t.reporter ? `by ${h(t.reporter)} ` : ''}${fmtTs(t.created_at)}${t.mileage ? ` at ${miles(t.mileage)}` : ''}</div>
       ${t.files?.length ? `<div class="thumbs">${t.files.map(f => `<a href="/api/files/${f.id}" target="_blank" rel="noopener">${f.content_type.startsWith('video/') ? `<video src="/api/files/${f.id}" muted playsinline preload="metadata"></video>` : /hei[cf]/.test(f.content_type) ? `<span class="doc">${h(f.filename)}</span>` : `<img src="/api/files/${f.id}" alt="${h(f.filename)}" loading="lazy">`}</a>`).join('')}</div>` : ''}
-      <div class="ai-note ${t.ai_status || ''}"><div class="who">Mechanic's first checks</div>${t.ai_status === 'pending' ? '<p class="thinking">The mechanic is looking at it</p>' : `${t.ai_status === 'error' ? `<p class="small">${h(t.ai_error || t.ai_note || "The mechanic couldn't answer just now.")}</p>` : ''}${t.ai_note && !(t.ai_status === 'error' && !t.ai_error) ? md(t.ai_note) : t.ai_status === 'error' ? '' : '<p class="muted small">No note yet.</p>'}`}
+      ${aiBox(t)}`;
+  };
+  function aiBox(t) {
+    return `<div class="ai-note ${t.ai_status || ''}"><div class="who">Mechanic's first checks</div>${t.ai_status === 'queued' ? '<p class="thinking">Waiting for the mechanic (a few minutes; it reads the scan analysis first)</p>' : t.ai_status === 'pending' ? '<p class="thinking">The mechanic is looking at it</p>' : `${t.ai_status === 'error' ? `<p class="small">${h(t.ai_error || t.ai_note || "The mechanic couldn't answer just now.")}</p>` : ''}${t.ai_note && !(t.ai_status === 'error' && !t.ai_error) ? md(t.ai_note) : t.ai_status === 'error' ? '' : '<p class="muted small">No note yet.</p>'}`}
         ${t.ai_status === 'truncated' ? '<div class="cutoff" role="status"><span>The note was cut off.</span> <button class="btn sm primary" data-act="reask" data-cont="1">Tap to continue</button></div>' : ''}
         ${t.ai_status === 'error' || (t.status === 'open' && t.ai_status === 'done') ? `<button class="btn sm ghost" data-act="reask">${t.ai_status === 'error' ? 'Try again' : 'Ask again'}</button>` : ''}${t.ai_note ? disclaimerNote() : ''}</div>`;
-  };
+  }
   const row = t => `<div class="todo ${t.status}" data-id="${t.id}">
     <button class="box" data-act="toggle" aria-label="${t.status === 'open' ? 'Mark done' : 'Reopen'}"></button>
     <div class="grow" style="flex:1;min-width:0"><div class="row" style="align-items:center;gap:8px"><span class="title">${h(t.title)}</span>${t.type === 'symptom' ? '<span class="chip symptom-chip">symptom</span>' : ''}${pill(t.priority, t.priority)}${t.dtc_code ? `<span class="chip">${h(t.dtc_code)}</span>` : ''}</div>
@@ -903,7 +909,7 @@ async function tabTodo(el, d, reload) {
   el.innerHTML = `<div class="symptom-bar">${symptomBtn(d.car.id)}</div><div class="section-title" style="margin-top:0"><h2>Open</h2><button class="btn sm" id="add">Add to-do</button></div>
     ${open.length ? open.map(row).join('') : '<p class="muted">Nothing open.</p>'}
     ${closed.length ? `<details style="margin-top:16px"><summary class="muted" style="cursor:pointer">Done (${closed.length})</summary>${closed.map(row).join('')}</details>` : ''}`;
-  pollCount = 0; pollAi(open.filter(t => t.ai_status === 'pending').map(t => t.id));
+  pollCount = 0; pollAi(open.filter(t => t.ai_status === 'pending' || t.ai_status === 'queued').map(t => t.id));
   // mark freshly shown reports as seen
   for (const x of el.querySelectorAll('.rr[data-unseen="1"]')) api(`/api/research-jobs/${x.dataset.job}/seen`, { method: 'POST', body: {} }).catch(() => {});
   const form = (t = {}) => `${field('What needs doing', 'title', t.title || '', 'text', 'required maxlength="200"')}
@@ -1388,6 +1394,29 @@ async function tabGuides(el, d) {
   if (want != null && want !== '') { store.set('garage.guide', ''); const g = document.getElementById(`guide-${want}`); if (g) { g.open = true; g.scrollIntoView({ block: 'start' }); } }
 }
 
+// The AI read of the whole scan (src/scan-analysis.js): verdict, how the codes connect, checks, freeze frame, readiness.
+const VERDICT_TXT = { yes: ['Safe to drive', 'ok'], caution: ['Drive with caution', 'soon'], no: ["Don't drive it", 'overdue'] };
+function scanAnalysisHtml(s) {
+  if (CONFIG.ai === false || !s.car_id) return '';
+  let a = null;
+  try { a = s.analysis ? JSON.parse(s.analysis) : null; } catch { a = null; }
+  if (s.analysis_status === 'queued' || s.analysis_status === 'running') return '<p class="small muted thinking" data-analyzing>Analyzing this scan (usually a few minutes; this updates by itself)</p>';
+  const failed = s.analysis_status === 'failed' ? `<p class="small muted">Analysis failed${s.analysis_error ? ` (${h(s.analysis_error)})` : ''}.</p>` : '';
+  if (!a) return `${failed}<p class="small muted">${failed ? '' : 'Not analyzed yet. '}<button class="btn sm" data-act="analyze">${failed ? 'Analyze again' : 'Analyze'}</button></p>`;
+  const [vt, vc] = VERDICT_TXT[a.safe_to_drive] || VERDICT_TXT.caution;
+  return `<div class="scan-analysis">
+    <div class="row" style="align-items:center;gap:8px"><strong style="flex:1;min-width:0">${h(a.headline)}</strong><span class="pill ${vc}">${vt}</span></div>
+    ${a.verdict_why ? `<p class="small">${h(a.verdict_why)}</p>` : ''}
+    ${a.connection ? `<p class="small"><span class="muted">How the codes connect:</span> ${h(a.connection)}</p>` : ''}
+    ${a.codes?.length ? `<ul class="small">${a.codes.map(c => `<li><span class="code">${h(c.code)}</span> ${h(c.meaning)}${c.likely_causes?.length ? ` <span class="muted">Likely: ${h(c.likely_causes.join('; '))}</span>` : ''}</li>`).join('')}</ul>` : ''}
+    ${a.check_first?.length ? `<p class="small muted" style="margin-bottom:.2em">Check first</p><ol class="small">${a.check_first.map(c => `<li>${h(c)}</li>`).join('')}</ol>` : ''}
+    ${a.freeze_frame ? `<p class="small"><span class="muted">When it set:</span> ${h(a.freeze_frame)}</p>` : ''}
+    ${a.readiness ? `<p class="small"><span class="muted">Readiness:</span> ${h(a.readiness)}</p>` : ''}
+    ${a.since_last ? `<p class="small"><span class="muted">Since the last scan:</span> ${h(a.since_last)}</p>` : ''}
+    ${failed}<p class="small muted">${h(a.warning || 'AI-generated, check before trusting')}.${s.research_job_id ? ' Deep research was queued for the most urgent code; the report shows on that to-do.' : ''} <button class="btn sm ghost" data-act="analyze">Analyze again</button></p>
+  </div>`;
+}
+
 function scanCard(s, cars, { inbox = false, car = null } = {}) {
   const when = s.scan_date ? fmtDate(s.scan_date) : fmtTs(s.received_at);
   return `<article class="card" data-id="${s.id}">
@@ -1397,6 +1426,7 @@ function scanCard(s, cars, { inbox = false, car = null } = {}) {
     ${s.codes.length ? `<table class="codes"><thead><tr><th>Code</th><th>Description</th><th>Module</th><th>Status</th></tr></thead><tbody>${s.codes.map(k => `<tr><td class="code">${h(k.code)}</td><td>${h(k.description || '')}</td><td>${h(k.module || '')}</td><td>${h(k.status || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No trouble codes found.</p>'}
     ${s.readiness ? `<p class="small"><span class="muted">Readiness:</span> ${h(s.readiness)}</p>` : ''}
     ${s.freeze_frame ? `<p class="small"><span class="muted">Freeze frame:</span> ${h(s.freeze_frame)}</p>` : ''}
+    ${inbox ? '' : scanAnalysisHtml(s)}
     ${s.note ? `<p class="small muted" style="white-space:pre-wrap">${h(s.note)}</p>` : ''}
     <div class="row" style="align-items:center">
       ${s.files.map(f => `<a class="btn sm" href="/api/files/${f.id}" target="_blank" rel="noopener">${h(f.filename)}</a>`).join('')}
@@ -1417,6 +1447,7 @@ function bindScanActions(el, reload, scans) {
       if (pre.classList.toggle('hidden')) return;
       pre.textContent = 'Loading…'; pre.textContent = (await api(`/api/scans/${id}/text`)).text || '(no text)';
     }
+    if (b.dataset.act === 'analyze') { b.disabled = true; await api(`/api/scans/${id}/analyze`, { method: 'POST', body: {} }); toast('Analysis started; it shows here in a few minutes', true); reload(); }
     if (b.dataset.act === 'vin') { await api(`/api/scans/${id}/save-vin`, { method: 'POST', body: {} }); toast('VIN saved', true); reload(); }
     if (b.dataset.act === 'del') modal('Delete scan?', '<p>Delete this report and its files? To-dos it created stay.</p>', { submit: 'Delete', danger: true, onSubmit: async () => { await api(`/api/scans/${id}`, { method: 'DELETE' }); reload(); } });
   });
@@ -1426,7 +1457,7 @@ function bindScanActions(el, reload, scans) {
     const id = e.target.closest('[data-id]').dataset.id;
     const f = formData(e.target);
     const r = await api(`/api/scans/${id}/assign`, { method: 'POST', body: f });
-    toast(`Assigned${r.todos.length ? `; new to-dos for ${r.todos.join(', ')}` : ''}`, true); refreshInboxBadge(); reload();
+    toast(`Assigned${r.todos.length ? `; new to-dos for ${r.todos.join(', ')}` : ''}${r.analysis_status === 'queued' ? '. The analysis shows on its Scans tab in a few minutes' : ''}`, true); refreshInboxBadge(); reload();
   });
 }
 
@@ -1436,11 +1467,13 @@ async function tabScans(el, d, reload) {
     <p class="small muted">${address ? `Email scan-tool reports to <strong>${h(address)}</strong> (from an allowed address in Settings), or upload` : 'Upload'} the PDF or HTML report from your scan tool here.</p>
     <div id="scan-list">${d.scans.length ? d.scans.map(s => scanCard(s, [], { car: d.car })).join('') : '<p class="muted">No scans yet.</p>'}</div>`;
   bindScanActions(document.getElementById('scan-list'), reload, d.scans);
+  // While an analysis is queued or running (in the background), re-check every 15 s as long as this tab is showing it.
+  if (document.querySelector('#scan-list [data-analyzing]')) setTimeout(() => { if (document.querySelector('#scan-list [data-analyzing]')) reload(); }, 15000);
   document.getElementById('scan-in').onchange = safe(async e => {
     const f = e.target.files[0]; if (!f) return;
     toast('Reading the report…', true);
     const r = await api(`/api/cars/${d.car.id}/scans`, { method: 'POST', raw: f });
-    toast(`Found ${r.codes.length} code${r.codes.length === 1 ? '' : 's'}`, true); reload();
+    toast(`Found ${r.codes.length} code${r.codes.length === 1 ? '' : 's'}${r.analysis?.queued ? '; analyzing it now' : ''}`, true); reload();
   });
 }
 

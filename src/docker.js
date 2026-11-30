@@ -4,8 +4,10 @@
 //     network, and each call must carry the per-boot INTERNAL_TOKEN):
 //       GET  /__garage/health   D1 answers (Docker HEALTHCHECK, through /healthz)
 //       POST /__garage/email    one raw message from the IMAP poller -> the same email() handler as Email Routing
+//       POST /__garage/queue    one pass over the AI queue (scan analyses, scan-code first checks); the server calls it
+//                               right after a scan lands and once a minute (the Cloudflare build uses its cron instead)
 // The Cloudflare build (wrangler.jsonc main = src/index.js) never includes this file.
-import worker from './index.js';
+import worker, { runAiQueue } from './index.js';
 import { makeProviderAi } from './ai-providers.js';
 import { safeEqual } from './util.js';
 import { parseHeaders } from './email.js';
@@ -54,6 +56,7 @@ export default {
         catch (e) { return Response.json({ ok: false, error: String(e.message).slice(0, 200) }, { status: 503 }); }
       }
       if (url.pathname === '/__garage/email' && req.method === 'POST') return internalEmail(req, env, ctx);
+      if (url.pathname === '/__garage/queue' && req.method === 'POST') return Response.json(await runAiQueue(env));
       return new Response('not found', { status: 404 });
     }
     return worker.fetch(req, env, ctx);

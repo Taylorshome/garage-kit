@@ -100,6 +100,8 @@ Everything the original single-household garage app does, and where it stands in
 | Receipts and scan-tool reports **by email** (allowlisted senders, DMARC check, reply) | **Integration: email-in** (your domain + Cloudflare Email Routing) |
 | Phone notification for an emailed receipt | **Integration: push, Home Assistant or email** |
 | Upload a scan-tool report (PDF/HTML) by hand, DTC to-dos, unmatched inbox | Built in (the Inbox tab only shows when email-in is on) |
+| **Scan analysis**: an AI read of each whole scan (headline, safe to drive yes / caution / no, how the codes connect, per-code meaning and likely causes, checks cheapest first, freeze frame, readiness, what changed since the last scan), marked AI-generated; codes not on the scan are dropped. **Analyze / Analyze again** on the Scans tab, which updates by itself while it runs; the email reply includes it on Cloudflare; one deep-research job queued on the most urgent code to-do | Built in (0.2.1). Runs in the background: Cloudflare's every-minute cron, Docker right after the scan lands. Works with local models (Ollama / qwen3 etc.): `<think>` blocks, fences and prose around the JSON are tolerated; a failed run shows "Analysis failed" and **Analyze again** |
+| **First checks for scan-code to-dos**: each new code to-do gets the mechanic's first checks, written for that code with the scan analysis (after the analysis finishes); "Waiting for the mechanic" while queued, "Ask the mechanic about P0xxx" on older code to-dos | Built in (0.2.1) |
 
 ## Notifications and Home Assistant
 

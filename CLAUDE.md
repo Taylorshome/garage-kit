@@ -45,7 +45,8 @@ Read the skill file before acting; they contain the exact commands and the safet
 - `src/` Worker: `index.js` (routing, OAuth provider, cron/email entry), `docker.js` (the Docker entry: AI provider +
   internal routes), `ai-providers.js` (AI_PROVIDER: openai-compatible / anthropic / cloudflare-rest / none), `auth.js` (password / none / Cloudflare Access /
   OIDC), `api.js` (JSON API), `mcp.js` (MCP tools), `diagnosis.js`, `receipts.js`, `email.js`, `notify.js` + `push.js` +
-  `scheduled.js` (notifications), `research-jobs.js` (research queue), `mechanic.js` + `answer.js` (AI mechanic),
+  `scheduled.js` (notifications), `scan-analysis.js` (AI read of each scan report + the background AI queue: Cloudflare's
+  every-minute cron, Docker's server), `research-jobs.js` (research queue), `mechanic.js` + `answer.js` (AI mechanic),
   `vehicle.js` (vehicle types, starter schedules per type, JASO flag, parts sources, vPIC mapping; pure), `due.js`
   (due by miles / engine hours / date), `recalls.js` (VIN decode, NHTSA / CPSC recalls), `generic-plans.js` (built-in
   per-type diagnosis plans, e.g. UTV CVT belt and overheating).
@@ -53,7 +54,7 @@ Read the skill file before acting; they contain the exact commands and the safet
   `vehicles3d.js` (procedural motorcycles, UTV, ATV), `cars.js` (SVG fallback), `sw.js` (push).
 - `scripts/` `configure.mjs` (garage.config.json -> wrangler.jsonc), `secrets.mjs`, `add-car.mjs`, `load-research.mjs`
   (+ `loader-safety.mjs`), `seed-demo.mjs`, `backup.mjs`, `e2e-local.mjs`.
-- `docker/` the container runtime: `server.mjs` (Miniflare/workerd, migrations, cron, proxy, IMAP, health),
+- `docker/` the container runtime: `server.mjs` (Miniflare/workerd, migrations, cron, AI queue, proxy, IMAP, health),
   `config.mjs` (env -> bindings, generated secrets), `outbound.mjs` (SSRF filter), `migrate.mjs`, `imap.mjs`,
   `admin.mjs` + `cli.mjs` (`garage` command). `Dockerfile`, `compose.yaml`, `unraid/garage-kit.xml`.
 - `research-worker/` optional background researcher for an always-on computer.

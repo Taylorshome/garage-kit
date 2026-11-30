@@ -3,6 +3,7 @@ import { carSummary, itemStatus, sortByUrgency } from './due.js';
 import { COLOR_RE, HttpError, date, email, int, json, money, newId, nowSec, str, todayLocal } from './util.js';
 import { MAX_FILE, deleteFile, getBlob, getText, putFile, safeName } from './store.js';
 import { applyScanToCar, processReport } from './email.js';
+import { queueAnalysis } from './scan-analysis.js';
 import { chatRoutes } from './mechanic.js';
 import { aiFirstChecks, createSymptom, createTodo, expireStaleAi, hoursNum, setHours, setMileage, updateTodo } from './ops.js';
 import { BODY_TYPES, VEHICLE_TYPES, attrsOf, bodyFor, clearNeeds, defaultSchedule, fluidsFor, needsInfo, partsSources, typeOf, usesHours } from './vehicle.js';
@@ -592,7 +593,18 @@ on('POST', '/api/scans/([\\w-]+)/assign', async ({ env, m, body }) => {
   await env.DB.prepare('UPDATE files SET car_id = ?1 WHERE scan_id = ?2').bind(car.id, s.id).run();
   const created = await applyScanToCar(env, { ...s, car_id: car.id }, car);
   if (body.save_vin && s.vin && !car.vin) await env.DB.prepare('UPDATE cars SET vin = ?1 WHERE id = ?2').bind(s.vin, car.id).run();
-  return { ok: true, todos: created };
+  const queued = await queueAnalysis(env, s.id);   // runs in the background (src/scan-analysis.js runQueuedAi)
+  return { ok: true, todos: created, analysis_status: queued ? 'queued' : null };
+});
+// Analyze / Analyze again: only queues it, so closing or refreshing the page can't cut the analysis off
+on('POST', '/api/scans/([\\w-]+)/analyze', async ({ env, m }) => {
+  const s = await env.DB.prepare('SELECT id, car_id, analysis_status FROM scans WHERE id = ?1').bind(m[1]).first();
+  if (!s) throw new HttpError(404, 'Scan not found');
+  if (!s.car_id) throw new HttpError(400, 'Assign the scan to a vehicle first');
+  if (aiOff(env)) throw new HttpError(424, AI_OFF_MESSAGE);
+  if (s.analysis_status === 'running') return { ok: true, analysis_status: 'running' };
+  await queueAnalysis(env, s.id);
+  return { ok: true, analysis_status: 'queued' };
 });
 on('POST', '/api/scans/([\\w-]+)/save-vin', async ({ env, m }) => {
   const s = await env.DB.prepare('SELECT * FROM scans WHERE id = ?1').bind(m[1]).first();
