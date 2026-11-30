@@ -53,7 +53,8 @@ The cron trigger runs this at minute 0 of every hour. (Since 0.2.1 `wrangler.jso
 the other minutes only check the AI queue for scan analyses and scan-code first checks.)
 
 ## Email-in
-Forward receipts (shop invoices, parts orders, photos) and scan-tool reports to an address on your own domain.
+Forward receipts (shop invoices, parts orders, photos), scan-tool reports and vehicle history reports (a CARFAX /
+myCARFAX service-history PDF) to an address on your own domain.
 (Docker: no domain needed; the container polls a mailbox over IMAP instead. See [docker.md](docker.md#email-in-imap).
 Settings in this file are for the Cloudflare deploy; Docker takes environment variables, listed in docker.md.)
 1. Your domain must be on Cloudflare. Dashboard -> the domain -> **Email** -> **Email Routing** -> enable (it adds MX
@@ -70,7 +71,9 @@ Settings in this file are for the Cloudflare deploy; Docker takes environment va
    `integrations.email.notify_to`; configure + deploy (adds a `send_email` binding limited to those addresses).
 
 Receipts become "receipts to check" (nothing reaches the history until someone taps Save). Scan reports are matched to
-a car by VIN or year/make/model; unmatched ones wait in the Inbox.
+a car by VIN or year/make/model; unmatched ones wait in the Inbox. A history report (subject or PDF says CARFAX,
+AutoCheck, "vehicle history" or "service history"; a shop invoice that mentions CARFAX stays a receipt) becomes a
+service-history import to review: the reply has the link, and nothing is added until someone taps Import.
 
 ## Home Assistant
 The garage runs on Cloudflare, so it can only reach a Home Assistant that is **reachable over HTTPS from the

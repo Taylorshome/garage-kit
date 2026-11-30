@@ -30,6 +30,7 @@ export const MAX_IMAGE_FOR_AI = 8 * 1024 * 1024;   // larger photos are stored b
 let APP = '';
 export function setAppOrigin(o) { if (o) APP = o.replace(/\/$/, ''); }
 export const receiptUrl = id => `${APP}/#/receipt/${id}`;
+export const appOrigin = () => APP;
 const IMAGE_AI = /^image\/(jpeg|png|webp|gif)$/;
 export const RECEIPT_TYPES = /^(image\/(jpeg|png|webp|gif|heic|heif)|application\/pdf|text\/(plain|html))$/;
 const LINE_TYPES = ['part', 'labor', 'service', 'fee', 'discount'];
@@ -65,9 +66,10 @@ function carsBrief(cars, items) {
 /**
  * Non-streamed JSON extraction with the same guarantees as robustAnswer(): a timeout per attempt and overall,
  * a retry of the primary model when it answered but the JSON was cut off / unreadable, the fallback model on errors,
- * and anything other than a clean first answer logged to D1 ai_failures (kind "receipt").
+ * and anything other than a clean first answer logged to D1 ai_failures (kind "receipt", or `kind`; history imports use "history").
+ * body: extra model params (e.g. { reasoning_effort: 'low' }); parse: text -> object (default parseJsonLoose).
  */
-export async function robustExtract(env, messages, { ref = null, limits = LIMITS, models = [RECEIPT_MODEL, RECEIPT_FALLBACK] } = {}) {
+export async function robustExtract(env, messages, { ref = null, limits = LIMITS, models = [RECEIPT_MODEL, RECEIPT_FALLBACK], kind = 'receipt', body = {}, parse = parseJsonLoose } = {}) {
   const deadline = Date.now() + limits.totalMs;
   const trace = [];
   const queue = [models[0]];
@@ -79,10 +81,10 @@ export async function robustExtract(env, messages, { ref = null, limits = LIMITS
     const t0 = Date.now();
     const rec = { model: m, mode: 'fresh' };
     try {
-      const res = await withTimeout(env.AI.run(m, { messages, max_tokens: limits.maxTokens, temperature: 0 }), Math.min(limits.attemptMs, left), m);
+      const res = await withTimeout(env.AI.run(m, { messages, max_tokens: limits.maxTokens, temperature: 0, ...body }), Math.min(limits.attemptMs, left), m);
       const text = textOf(res);
       const finish = res?.choices?.[0]?.finish_reason || null;
-      const obj = parseJsonLoose(text);
+      const obj = parse(text);
       Object.assign(rec, { chars: text.length, finish, ms: Date.now() - t0 });
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) { rec.result = 'ok'; parsed = obj; model = m; }
       else {
@@ -98,7 +100,7 @@ export async function robustExtract(env, messages, { ref = null, limits = LIMITS
     trace.push(rec);
   }
   const outcome = parsed ? (trace.length === 1 ? 'clean' : 'recovered') : 'failed';
-  await logAnswer(env, 'receipt', ref, { outcome, model: model || trace.at(-1)?.model || null, trace });
+  await logAnswer(env, kind, ref, { outcome, model: model || trace.at(-1)?.model || null, trace });
   return { data: parsed, model, outcome, trace, error: parsed ? null : (trace.at(-1)?.error || trace.at(-1)?.result || 'no answer') };
 }
 
@@ -173,7 +175,8 @@ const RULES = [
   [/\boil\b.*\b(change|filter|service)\b|\blube,? oil\b|\boil (&|and) filter\b|\blof\b|\bpf\d{2,3}[a-z]{0,2}\b|\b(0|5|10)w-?(20|30|40)\b|signature (svc|service)|\b(synthetic|conventional|high mileage) (oil|blend)\b|\bmotor oil\b/i, /\b(engine )?oil (and|&) filter\b|\boil change\b|^engine oil/i],
   [/\btire rotation\b|\brotate (the )?tires\b/i, /\btire rotation\b/i],
   [/\bcabin (air )?filter\b|\ba\/?c filter\b/i, /\bcabin\b/i],
-  [/\bengine air filter\b|\bair filter\b(?!.*cabin)/i, /\bengine air filter\b|^air filter\b/i],
+  // the engine air filter, never a cabin air filter ("Cabin air filter replaced" used to mark both done)
+  [/\bengine air filter\b|(?<!\bcabin\s{1,3})\bair filter\b(?!\s*[(,:-]?\s*cabin\b)/i, /\bengine air filter\b|^air filter\b/i],
   [/\bbrake fluid (flush|exchange|service|change)\b|\bflush(ed)? brake fluid\b/i, /\bbrake fluid\b/i],
   [/\b(coolant|antifreeze|cooling system) (flush|exchange|service|drain)\b|\bflush(ed)? (the )?coolant\b/i, /\bcoolant flush|cooling system (service|drain)|coolant flush\/replace/i],
   [/\bspark plugs?\b/i, /\bspark plugs?\b/i],
@@ -320,14 +323,25 @@ export function validateDraft(input, { cars = [], today = todayLocal(), services
   return { draft: d, car, flags, questions };
 }
 
-/** Is an incoming email a scan-tool report or a receipt? Subject keywords win; otherwise score the content. */
+/**
+ * Is an incoming email a scan-tool report, a receipt, or a vehicle history report (CARFAX / service history -> 'history')?
+ * Subject keywords win; otherwise score the content (body, filenames, PDF text).
+ */
+export const HISTORY_SUBJECT = /\b(carfax|autocheck|vehicle history( report)?)\b/i;
 export function emailKind({ subject = '', text = '', html = '', attachments = [], extraText = '' } = {}) {
   const subj = String(subject);
+  if (HISTORY_SUBJECT.test(subj)) return 'history';
   if (/\b(receipt|invoice|order confirmation|your order|order #|order number)\b/i.test(subj)) return 'receipt';
   if (/\b(scan|topdon|topscan|diagnos(is|tic)|dtc|obd)\b/i.test(subj)) return 'scan';
+  if (/\bservice (history|records)\b/i.test(subj)) return 'history';
   const body = `${subj}\n${text || stripHtml(html)}\n${extraText}`;
   const names = attachments.map(a => a.filename || '').join(' ');
-  let scan = 0, rec = 0;
+  let scan = 0, rec = 0, hist = 0;
+  // a history report: CARFAX / AutoCheck branding, "vehicle history report", a detailed history of dated service records.
+  // (A shop invoice that says "reported to CARFAX" still scores higher as a receipt: store, totals, prices.)
+  if (/carfax|autocheck/i.test(body + names)) hist += 3;
+  if (/vehicle history report|service history|detailed history|ownership history/i.test(body + names)) hist += 3;
+  if ((body.match(/\bvehicle serviced\b|\b(title|registration) issued\b|\b(new|first) owner reported\b|\boil and filter changed\b|\btire\(?s?\)? rotated\b/gi) || []).length >= 2) hist += 2;
   if (/topdon|topscan|artidiag|scan report|diagnostic report|health report/i.test(body + names)) scan += 3;
   if (/freeze frame|readiness|i\/m monitor|trouble code|\bdtcs?\b|fault code/i.test(body)) scan += 2;
   const dtcs = (body.toUpperCase().match(/\b[PCBU][0-3][0-9A-F]{3}\b/g) || []).length;
@@ -338,6 +352,7 @@ export function emailKind({ subject = '', text = '', html = '', attachments = []
   if (/\$\s?\d+\.\d{2}/.test(body)) rec += 1;
   const imagesOnly = attachments.length > 0 && attachments.every(a => /^image\//i.test(a.mimeType || ''));
   if (!scan && !rec && imagesOnly) return 'receipt';   // a bare photo sent in = most likely a receipt
+  if (hist >= 3 && hist > rec && hist > scan) return 'history';
   return rec > scan ? 'receipt' : 'scan';               // ties keep the old behaviour (scan reports)
 }
 

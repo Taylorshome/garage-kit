@@ -8,7 +8,7 @@
 // It runs in the background so a page refresh can't cut it off: the Analyze button and inbox assign only queue it,
 // and runQueuedAi() works the queue (Cloudflare: the every-minute cron in src/index.js; Docker: docker/server.mjs right
 // after a scan lands, and once a minute). The code to-dos' "first checks" (src/ops.js) wait for the analysis.
-import { FALLBACK_MODEL, MODEL, aiOff, parseJsonLoose } from './ai.js';
+import { FALLBACK_MODEL, MODEL, aiOff, parseJsonTolerant } from './ai.js';
 import { logAnswer, robustAnswer } from './answer.js';
 import { carContext } from './mechanic.js';
 import { runQueuedFirstChecks } from './ops.js';
@@ -65,26 +65,7 @@ export function validateAnalysis(a, scanCodes) {
  * (or the first object at all), else null.
  */
 export function parseAnalysisJson(text) {
-  let t = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '');
-  const close = t.lastIndexOf('</think>');
-  if (close >= 0) t = t.slice(close + 8);                  // an unopened / unbalanced think block: keep what follows it
-  t = t.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
-  const tryParse = src => { try { return JSON.parse(src); } catch { try { return JSON.parse(src.replace(/,\s*([}\]])/g, '$1')); } catch { return null; } } };
-  const candidates = [];
-  const loose = parseJsonLoose(t);
-  if (loose) candidates.push(loose);
-  // every balanced {...} in the text, in order
-  for (let start = t.indexOf('{'); start >= 0 && candidates.length < 20; start = t.indexOf('{', start + 1)) {
-    let depth = 0, inStr = false, esc = false;
-    for (let i = start; i < t.length; i++) {
-      const c = t[i];
-      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
-      if (c === '"') inStr = true;
-      else if (c === '{') depth++;
-      else if (c === '}' && --depth === 0) { const o = tryParse(t.slice(start, i + 1)); if (o && typeof o === 'object') candidates.push(o); break; }
-    }
-  }
-  return candidates.find(o => o && typeof o === 'object' && o.headline) || candidates.find(o => o && typeof o === 'object' && !Array.isArray(o)) || null;
+  return parseJsonTolerant(text, o => o.headline);
 }
 
 export const SCAN_PROMPT = `You are a careful home mechanic reading an OBD/scan-tool report for the vehicle described in CAR CONTEXT.

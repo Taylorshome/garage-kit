@@ -1,0 +1,159 @@
+CARFAX Vehicle History Report
+SAMPLE REPORT FOR TESTING. Synthetic data, not a real vehicle. Report date: 11/28/2026
+2007 PONTIAC G6 GT
+SEDAN 4 DR · 3.5L V6 SFI · FRONT-WHEEL DRIVE
+VIN: 1G2ZH58N574999901
+Report Summary
+Accident / damage reported 1 accident reported
+Owners 2 previous owners
+Service history records 9 service history records
+Last reported odometer reading 157,350
+Type of owner Personal vehicle
+CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle and obtain
+a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information supplied to
+CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been reported to
+CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle
+and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information
+supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been
+reported to CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check
+the vehicle and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on
+information supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems, may not
+have been reported to CARFAX.
+Ownership History
+Owner 1 Owner 2
+Year purchased 2007 2013
+Type of owner Personal Personal
+Estimated length of ownership 6 yrs. 7 mo. 13 yrs. 1 mo.
+Owned in the following states Utah Utah
+Estimated miles driven per year 10,400/yr 6,800/yr
+The number of owners is estimated. Estimated miles per year are averages, not odometer readings.
+Title History
+Damage brands (salvage, junk, rebuilt, fire, flood, hail, lemon) Guaranteed: none reported
+Odometer brands No problem reported
+CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle and obtain
+a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information supplied to
+CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been reported to
+CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle
+and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information
+supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been
+reported to CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check
+the vehicle and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on
+information supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems, may not
+have been reported to CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur.
+Please check the vehicle and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based
+only on information supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems,
+may not have been reported to CARFAX.
+Detailed History
+Owner 1 · Purchased: 2007 · Personal vehicle
+Date Mileage Source Comments
+03/14/2007 12 Pinecrest Pontiac Buick GMC
+Sandy, UT
+801-555-0142
+Vehicle sold
+- Title issued or updated
+- First owner reported
+- Registration issued or renewed
+09/02/2007 5,104 Pinecrest Pontiac Buick GMC
+Sandy, UT
+801-555-0142
+Vehicle serviced
+- Oil and filter changed
+- Tire(s) rotated
+- Pre-delivery inspection completed
+04/18/2008 11,872 Utah Motor Vehicle Division
+Salt Lake City, UT
+Registration issued or renewed
+- Passed emissions inspection
+08/09/2009 24,315 Quick Lane Tire & Auto Center
+Murray, UT
+801-555-0177
+Vehicle serviced
+- Oil and filter changed
+- Cabin air filter replaced
+06/21/2011 Utah Police Report
+West Jordan, UT
+Accident reported: minor damage
+- Rear impact with another motor vehicle
+- Vehicle was driven from the scene
+07/02/2011 47,560 Summit Collision Center
+West Jordan, UT
+801-555-0193
+Vehicle serviced
+- Collision repair facility
+- Rear bumper cover replaced
+CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle and obtain
+a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information supplied to
+CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been reported to
+CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle
+and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information
+supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been
+reported to CARFAX.
+Owner 2 · Purchased: 2013 · Personal vehicle
+Date Mileage Source Comments
+10/30/2013 68,900 Auto Auction
+Salt Lake City, UT
+Vehicle sold
+- Title issued or updated
+- New owner reported
+02/11/2014 70,215 Valley Auto Care
+Midvale, UT
+801-555-0120
+Vehicle serviced
+- Transmission serviced
+- Transmission fluid/filter changed
+- Coolant flushed
+05/05/2016 98,440 Jiffy Lube #2741
+Murray, UT
+801-555-0111
+Vehicle serviced
+- Oil and filter changed
+- Air filter replaced
+- Wiper(s) replaced
+11/19/2019 131,022 Tire Pros Draper
+Draper, UT
+801-555-0165
+Four tires replaced
+- Alignment performed
+- Tire(s) balanced
+03/03/2022 148,730 Sugar House Auto Repair
+Salt Lake City, UT
+801-555-0188
+Vehicle serviced
+- Spark plugs replaced
+- Brake fluid flushed
+- Brakes checked
+08/15/2024 156,100 Utah Motor Vehicle Division
+Salt Lake City, UT
+Registration issued or renewed
+- Passed emissions inspection
+- Odometer reading reported
+11/01/2026 157,350 Quick Lane Tire & Auto Center
+Murray, UT
+801-555-0177
+Vehicle serviced
+- Oil and filter changed
+- Tire(s) rotated
+- Brakes checked
+Glossary
+Accident indicator: CARFAX receives information about accidents from police reports, collision repair facilities and insurance sources.
+CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle and obtain
+a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information supplied to
+CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been reported to
+CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle
+and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on information
+supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems, may not have been
+reported to CARFAX. CARFAX depends on its sources for the accuracy of its information. Errors or omissions may occur. Please check
+the vehicle and obtain a vehicle inspection from a qualified mechanic before you buy. This vehicle history report is based only on
+information supplied to CARFAX and available as of the report date. Other information about this vehicle, including problems, may not
+have been reported to CARFAX.
+Service record: maintenance and repair information reported by service facilities. CARFAX depends on its sources for the accuracy of its
+information. Errors or omissions may occur. Please check the vehicle and obtain a vehicle inspection from a qualified mechanic before
+you buy. This vehicle history report is based only on information supplied to CARFAX and available as of the report date. Other
+information about this vehicle, including problems, may not have been reported to CARFAX. CARFAX depends on its sources for the
+accuracy of its information. Errors or omissions may occur. Please check the vehicle and obtain a vehicle inspection from a qualified
+mechanic before you buy. This vehicle history report is based only on information supplied to CARFAX and available as of the report
+date. Other information about this vehicle, including problems, may not have been reported to CARFAX. CARFAX depends on its
+sources for the accuracy of its information. Errors or omissions may occur. Please check the vehicle and obtain a vehicle inspection from
+a qualified mechanic before you buy. This vehicle history report is based only on information supplied to CARFAX and available as of the
+report date. Other information about this vehicle, including problems, may not have been reported to CARFAX.
+© 2026 Sample data for software tests. Visit the vehicle's real report source for a real history.

@@ -2,7 +2,8 @@
 // End-to-end check against a LOCAL `wrangler dev` or a local Docker container (never your deployed garage): sign-in, add a car (VIN decode via the
 // public NHTSA API), maintenance / due / catch-up / log, a symptom with the first-checks note (mock AI), the 3D model
 // upload, the MCP server with the full OAuth flow (DCR, PKCE, consent through the same sign-in) and its tools, and
-// vehicle types (the demo bike and UTV, a new bike and UTV, engine hours moving a due item, a UTV diagnosis).
+// vehicle types (the demo bike and UTV, a new bike and UTV, engine hours moving a due item, a UTV diagnosis), and the
+// service-history import (a synthetic CARFAX-style report read by the mock AI, import, re-import without duplicates).
 // Setup (see docs/development.md):
 //   node scripts/configure.mjs --local --mock-ai && npx wrangler d1 migrations apply DB --local
 //   node scripts/seed-demo.mjs --bike --utv
@@ -82,6 +83,41 @@ r = await api(`/api/cars/${carId}/services`, { method: 'POST', body: { title: 'T
 ok('quick log a service', r.status === 200, JSON.stringify(r.data).slice(0, 100));
 r = await api(`/api/cars/${carId}`);
 ok('logged item is done: status ok, mileage bumped', it(rotItem.id).status === 'ok' && r.data.car.mileage === 120600 && r.data.services.length === 1, it(rotItem.id).label);
+
+// ---------------------------------------------------------------- service-history import (CARFAX-style report, mock AI reads it)
+{
+  // a synthetic report as plain text (the mock AI and Docker's mock read real PDF text the same way; no CARFAX contact)
+  const report = (extra = '') => ['CARFAX Vehicle History Report', 'SAMPLE REPORT FOR TESTING. Synthetic data, not a real vehicle.', `${dec.year} ${String(dec.make || '').toUpperCase()} ${String(dec.model || '').toUpperCase()}`, `VIN: ${vin}`,
+    'Detailed History', 'Date Mileage Source Comments',
+    '06/10/2019 61,200 Sample Lube Center', 'Springfield, IL', '555-555-0101', 'Vehicle serviced', '- Oil and filter changed', '- Cabin air filter replaced',
+    '03/02/2021 88,450 Sample Tire & Auto', 'Springfield, IL', 'Tire(s) rotated', '- Brakes checked',
+    '08/19/2022 Sample Police Report', 'Springfield, IL', 'Accident reported: minor damage',
+    '09/30/2023 104,900 Sample Dealer Service', 'Springfield, IL', 'Vehicle serviced', '- Spark plugs replaced', extra].join('\n');
+  const upload = async text => {
+    const fd = new FormData(); fd.append('car_id', carId); fd.append('file', new Blob([text], { type: 'text/plain' }), 'carfax-report.txt');
+    const res = await fetch(BASE + '/api/history-imports', { method: 'POST', body: fd, headers: { Origin: BASE, ...(cookie ? { Cookie: cookie } : {}) } });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  r = await upload(report());
+  const hv = r.data.import;
+  ok('history import: upload -> pending review (mock AI read)', r.status === 200 && hv?.parse_status === 'done' && hv.car?.id === carId && hv.counts.entries === 3 && hv.notes.some(n => n.type === 'accident'), JSON.stringify(hv?.counts || r.data).slice(0, 160));
+  const oilE = hv?.entries.find(e => e.date === '2019-06-10');
+  ok('history import: schedule matches (oil yes, engine air filter not from a cabin filter)', !!oilE?.matched.some(m => /oil/i.test(m.name)) && !oilE.matched.some(m => /engine air/i.test(m.name)) && oilE.matched.some(m => /cabin/i.test(m.name)), JSON.stringify(oilE?.matched || []));
+  r = await api('/api/history-imports?car=' + carId); ok('history import: listed on the History tab', r.data.imports?.some(i => i.id === hv?.id));
+  r = await api(`/api/history-imports/${hv?.id}/import`, { method: 'POST', body: { keys: hv.entries.filter(e => !e.duplicate).map(e => e.key), car_id: carId } });
+  ok('history import: ticked records become services', r.status === 200 && r.data.imported === 3, JSON.stringify(r.data).slice(0, 160));
+  r = await api(`/api/cars/${carId}`);
+  ok('history import: History shows the CARFAX records', r.data.services.filter(s => s.source === 'carfax').length === 3 && r.data.services.some(s => s.import_id === hv.id));
+  r = await upload(report());
+  ok('history import: the same report again is the same import (no duplicates)', r.data.duplicate === true && r.data.import.id === hv.id);
+  r = await upload(report('11/01/2024 109,000 Sample Lube Center\nSpringfield, IL\nOil and filter changed'));
+  const nv = r.data.import;
+  ok('history import: a newer report marks the old records "imported before"', nv?.entries.filter(e => e.duplicate?.why === 'imported').length === 3 && nv.counts.new === 1, JSON.stringify(nv?.counts || r.data).slice(0, 120));
+  r = await api(`/api/history-imports/${nv?.id}/import`, { method: 'POST', body: { keys: nv.entries.map(e => e.key), car_id: carId } });
+  ok('history import: re-import skips what is already there', r.data.imported === 1 && r.data.skipped?.length === 3, JSON.stringify(r.data).slice(0, 120));
+  r = await api(`/api/cars/${carId}`);
+  ok('history import: 4 CARFAX services, no duplicates', r.data.services.filter(s => s.source === 'carfax').length === 4);
+}
 
 // ---------------------------------------------------------------- symptom -> first checks (mock AI) + research queue
 r = await api(`/api/cars/${carId}/symptoms`, { method: 'POST', body: { description: 'Clunk from the front left over bumps', kind: ['noise'], when: ['bumps'], where: ['front', 'left'] } });

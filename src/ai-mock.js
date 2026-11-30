@@ -17,6 +17,41 @@ function scanAnalysisJson(messages) {
 }
 const isScanAnalysis = body => String(body.messages?.[0]?.content || '').includes('reading an OBD/scan-tool report');   // SCAN_PROMPT
 
+/**
+ * A service-history extraction (src/history-import.js HISTORY_PROMPT) read from the report text without a model: every
+ * line that starts with a MM/DD/YYYY date begins a record (date, odometer, source, then "City, ST", phone and comment
+ * lines). Only what is printed, so the import's checks pass; the demo and CI exercise the whole import with it.
+ */
+const isHistory = body => String(body.messages?.[0]?.content || '').includes('You read vehicle history reports');   // HISTORY_PROMPT
+export function historyJson(messages) {
+  const user = String(messages?.find(m => m.role === 'user')?.content || '');
+  const lines = user.split('\n').map(l => l.trim());
+  const vin = (user.toUpperCase().match(/\b[A-HJ-NPR-Z0-9]{17}\b/) || [null])[0];
+  const entries = [];
+  let cur = null;
+  const close = () => { if (cur && cur.items.length) entries.push(cur); cur = null; };
+  for (const l of lines) {
+    const m = l.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(?:(\d{1,3}(?:,\d{3})+|\d{1,7})\s+)?(.*)$/);
+    if (m) {
+      close();
+      cur = { date: `${m[3]}-${m[1]}-${m[2]}`, date_text: `${m[1]}/${m[2]}/${m[3]}`, odometer: m[4] ? Number(m[4].replace(/,/g, '')) : null, source: m[5] || null, location: null, type: 'service', items: [] };
+      continue;
+    }
+    if (!cur) continue;
+    if (!l || l.length > 90 || /·|^date mileage|^glossary|^owner \d/i.test(l)) { close(); continue; }
+    if (!cur.location && /^[A-Za-z .'-]+, [A-Z]{2}$/.test(l)) { cur.location = l; continue; }
+    if (/^\(?\d{3}\)?[-. ]\d{3}-\d{4}$/.test(l)) continue;
+    cur.items.push(l.replace(/^-\s*/, ''));
+  }
+  close();
+  for (const e of entries) {
+    const all = e.items.join(' ');
+    e.type = /accident|damage/i.test(all) ? 'accident' : /\b(sold|owner|title)\b/i.test(all) && !/changed|replaced|rotated|serviced/i.test(all) ? 'owner'
+      : /registration/i.test(all) ? 'registration' : 'service';
+  }
+  return JSON.stringify({ vin, vehicle: { year: null, make: null, model: null, trim: null }, report_date: null, entries, note: '(AI mock: read by pattern, no real model was called)' });
+}
+
 export const mockAi = {
   async run(model, body = {}) {
     if (body.stream) {
@@ -28,7 +63,13 @@ export const mockAi = {
         c.close();
       } });
     }
-    return { choices: [{ message: { content: isScanAnalysis(body) ? scanAnalysisJson(body.messages) : '{}' }, finish_reason: 'stop' }] };
+    const content = isScanAnalysis(body) ? scanAnalysisJson(body.messages) : isHistory(body) ? historyJson(body.messages) : '{}';
+    return { choices: [{ message: { content }, finish_reason: 'stop' }] };
   },
-  async toMarkdown(files) { return (Array.isArray(files) ? files : [files]).map(f => ({ name: f.name, mimeType: 'text/markdown', format: 'markdown', data: '(AI mock: no conversion in local test mode)' })); },
+  // plain text passes through as it is; anything else gets a placeholder (Docker's mock uses unpdf for PDFs instead)
+  async toMarkdown(files) {
+    return Promise.all((Array.isArray(files) ? files : [files]).map(async f => /^text\/(plain|markdown)/i.test(f.blob?.type || '')
+      ? { name: f.name, mimeType: 'text/markdown', format: 'markdown', data: await f.blob.text() }
+      : { name: f.name, mimeType: 'text/markdown', format: 'markdown', data: '(AI mock: no conversion in local test mode)' }));
+  },
 };

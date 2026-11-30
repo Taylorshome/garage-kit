@@ -251,3 +251,25 @@ test('email receipts are announced once (notice queue)', quiet(async () => {
   assert.ok((await receiptView(env, r.receipt.id)).files.some(f => f.filename === 'email.html'));
   assert.match(draftSummary(r.receipt), /F-150/);
 }));
+
+test('receipt matching: a cabin air filter never marks the engine air filter done', () => {
+  const items = [{ id: 'air', name: 'Engine air filter' }, { id: 'cab', name: 'Cabin air filter' }];
+  const ids = desc => matchItems(normalizeDraft({ line_items: desc.map(d => ({ description: d })) }), items).map(m => m.id).sort();
+  assert.deepEqual(ids(['Cabin air filter replaced']), ['cab']);
+  assert.deepEqual(ids(['CABIN AIR FILTER CF10285']), ['cab']);
+  assert.ok(!ids(['Air filter (cabin)']).includes('air'));   // not the engine air filter
+  assert.deepEqual(ids(['Air filter replaced']), ['air']);
+  assert.deepEqual(ids(['Engine air filter and cabin air filter']), ['air', 'cab']);
+  assert.deepEqual(ids(['Air filter and cabin filter replaced']), ['air', 'cab']);
+});
+
+test('last done: services on the same date logged in the same second -> the newest one wins (stable tie-break)', async () => {
+  const { env, db } = makeEnv(null);
+  const item = db.prepare('SELECT id, car_id FROM schedule_items ORDER BY car_id, sort_order LIMIT 1').get();
+  const realNow = Date.now; Date.now = () => 1_800_000_000_000;   // every created_at is the same second
+  try {
+    for (let i = 1; i <= 5; i++) await createService(env, item.car_id, { date: '2026-11-20', title: `Service ${i}`, mileage: 100_000 + i, hours: i, item_ids: [item.id] }, { name: 'test' });
+  } finally { Date.now = realNow; }
+  const row = db.prepare('SELECT last_done_miles m, last_done_date d FROM schedule_items WHERE id = ?').get(item.id);
+  assert.equal(row.d, '2026-11-20'); assert.equal(row.m, 100_005);
+});

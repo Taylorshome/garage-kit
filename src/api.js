@@ -22,6 +22,7 @@ import { alternatesForCar } from './alternates.js';
 import { logHours, logMileage } from './mileage.js';
 import { confirmReceipt, createReceipt, discardReceipt, listPending, receiptView, reparseReceipt } from './receipts.js';
 import { resolveCar } from './ops.js';
+import { createHistoryImport, discardHistoryImport, importHistory, importView, listPendingImports, reparseHistoryImport } from './history-import.js';
 
 const PRIORITIES = ['high', 'medium', 'low'];
 
@@ -135,7 +136,7 @@ function carFields(b, partial) {
 
 async function updateItemFromHistory(env, itemId) {
   const latest = await env.DB.prepare(`SELECT s.date, s.mileage, s.hours FROM services s JOIN service_items si ON si.service_id = s.id
-    WHERE si.item_id = ?1 ORDER BY s.date DESC, s.created_at DESC LIMIT 1`).bind(itemId).first();
+    WHERE si.item_id = ?1 ORDER BY s.date DESC, s.created_at DESC, s.rowid DESC LIMIT 1`).bind(itemId).first();
   // a real logged service replaces any catch-up estimate (estimated miles/hours are dropped if the service has none)
   if (latest) await env.DB.prepare(`UPDATE schedule_items SET last_done_date = ?1,
       last_done_miles = CASE WHEN ?2 IS NOT NULL THEN ?2 WHEN last_done_estimated = 1 THEN NULL ELSE last_done_miles END,
@@ -650,6 +651,26 @@ on('POST', '/api/receipts/([\\w-]+)/confirm', async ({ env, m, body, member }) =
   confirmReceipt(env, m[1], { edits: body.edits || {}, close_todo_ids: body.close_todo_ids || [] }, { id: member.id, name: member.name }, { createService, resolveCar }));
 on('POST', '/api/receipts/([\\w-]+)/discard', async ({ env, m }) => discardReceipt(env, m[1]));
 on('POST', '/api/receipts/([\\w-]+)/reparse', async ({ env, m }) => reparseReceipt(env, m[1]));
+
+// service-history import: CARFAX report PDF -> pending import (AI-read records) -> review page -> services
+on('GET', '/api/history-imports', async ({ env, url }) => ({ imports: await listPendingImports(env, { carId: url.searchParams.get('car') || null }) }));
+on('POST', '/api/history-imports', async ({ env, req, member }) => {
+  // multipart/form-data: file (the PDF), car_id (optional)
+  const ct = (req.headers.get('Content-Type') || '').toLowerCase();
+  if (!ct.startsWith('multipart/form-data')) throw new HttpError(415, 'Send the report as multipart/form-data');
+  if (Number(req.headers.get('Content-Length') || 0) > 21 * 1024 * 1024) throw new HttpError(413, 'The report is larger than 20 MB');
+  const form = await req.formData();
+  const files = [];
+  for (const f of form.getAll('file')) if (f && typeof f === 'object' && f.size) files.push({ name: f.name || 'report.pdf', mime: f.type || 'application/pdf', data: await f.arrayBuffer() });
+  if (!files.length) throw new HttpError(400, 'Add the CARFAX report PDF');
+  const carId = String(form.get('car_id') || '');
+  const carRef = carId ? await loadCar(env, carId) : null;
+  return createHistoryImport(env, { source: 'app', files, carRef, member: { id: member.id, name: member.name } });
+});
+on('GET', '/api/history-imports/([\\w-]+)', async ({ env, m, url }) => importView(env, m[1], { carId: url.searchParams.get('car') || null }));
+on('POST', '/api/history-imports/([\\w-]+)/import', async ({ env, m, body, member }) => importHistory(env, m[1], { keys: body.keys, car_id: body.car_id, save_vin: !!body.save_vin }, { id: member.id, name: member.name }));
+on('POST', '/api/history-imports/([\\w-]+)/discard', async ({ env, m }) => discardHistoryImport(env, m[1]));
+on('POST', '/api/history-imports/([\\w-]+)/reparse', async ({ env, m }) => reparseHistoryImport(env, m[1]));
 
 // due list
 export async function dueList(env, { all = false } = {}) {

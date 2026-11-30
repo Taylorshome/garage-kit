@@ -1,5 +1,5 @@
 // Garage SPA (vanilla JS, no build step). Hash routes:
-//   #/  garage select | #/car/<id>/<tab> | #/due | #/inbox | #/settings | #/new-car | #/receipt/<id> | #/diagnose/<car>[/<todo>] | #/diag/<session>
+//   #/  garage select | #/car/<id>/<tab> | #/due | #/inbox | #/settings | #/new-car | #/receipt/<id> | #/history-import/<id> | #/car/<id>/history/print | #/diagnose/<car>[/<todo>] | #/diag/<session>
 import { carSvg, BODY_LABELS } from './cars.js';
 import { CarViewer, webglAvailable } from './car3d.js';
 
@@ -375,6 +375,140 @@ async function viewReceipt(seq, id) {
   });
 }
 
+// ---------------------------------------------------------------- service-history import (CARFAX PDF) + printable history
+// History tab "Import service history" -> POST /api/history-imports (multipart PDF) -> #/history-import/<id> review ->
+// POST .../import (ticked records become services, source 'carfax'). Emailed reports land on the same review page.
+const HIST_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg>';
+const NOTE_LABEL = { accident: ['overdue', 'Accident'], damage: ['overdue', 'Damage'], title: ['unknown', 'Title'], owner: ['unknown', 'Owner'], registration: ['unknown', 'Registration'], other: ['unknown', 'Other'] };
+function openHistoryUpload(carId) {
+  const s = sheet('Import service history');
+  s.body.innerHTML = `<p class="small muted" style="margin-top:0">Download the car's CARFAX report (or the myCARFAX service history) as a PDF and pick it here. The garage reads every service record and shows you the list to check; nothing is added until you tap Import. ${CONFIG.mail_address ? `You can also email the PDF to ${h(CONFIG.mail_address)}.` : ''}</p>
+    <label class="btn primary rc-big" for="hi-pick">${HIST_ICON} Choose the PDF</label>
+    <input id="hi-pick" type="file" accept="application/pdf,.pdf" class="sr">
+    <div class="rc-progress hidden" id="hi-progress" role="status"><span class="spinner" aria-hidden="true"></span><span id="hi-step">Uploading…</span></div>`;
+  const $ = id => s.body.querySelector(`#${id}`);
+  $('hi-pick').onchange = safe(async e => {
+    const f = e.target.files[0]; if (!f) return;
+    s.body.querySelector('label.btn').classList.add('hidden'); $('hi-progress').classList.remove('hidden');
+    const t0 = Date.now(); const step = t => { const el = $('hi-step'); if (el) el.textContent = t; };
+    const timer = setInterval(() => step(`Reading the report… ${Math.round((Date.now() - t0) / 1000)} s (usually 10–60 s)`), 1000);
+    try {
+      const fd = new FormData(); fd.append('car_id', carId); fd.append('file', f, f.name);
+      const r = await fetch('/api/history-imports', { method: 'POST', body: fd, credentials: 'same-origin' });
+      if (r.status === 401) { location.href = `/auth/login?next=${encodeURIComponent('/' + location.hash)}`; return; }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+      s.close();
+      if (data.duplicate) toast(data.import.status === 'imported' ? 'You already imported this report' : 'This report is already waiting for you', true);
+      location.hash = `#/history-import/${data.import.id}`;
+    } catch (err) { s.body.querySelector('label.btn').classList.remove('hidden'); $('hi-progress').classList.add('hidden'); e.target.value = ''; throw err; }
+    finally { clearInterval(timer); }
+  });
+}
+async function fillPendingImports(el, carId) {
+  try {
+    const { imports } = await api(`/api/history-imports?car=${carId}`);
+    if (!document.body.contains(el) || !imports.length) return;
+    el.innerHTML = `<div class="rc-pending"><div class="rc-head"><span aria-hidden="true">${HIST_ICON}</span> Service history to review</div>${imports.map(i => `<a class="rc-item" href="#/history-import/${i.id}"><span class="grow"><strong>${i.entries} service record${i.entries === 1 ? '' : 's'}${i.notes ? ` · ${i.notes} other event${i.notes === 1 ? '' : 's'}` : ''}</strong><span class="small muted">${fmtTs(i.created_at)}${i.parse_status === 'parsing' ? ' · reading…' : i.parse_status === 'failed' ? ' · couldn\'t read it all' : ''}</span></span><span class="pick-go" aria-hidden="true">›</span></a>`).join('')}</div>`;
+  } catch { /* not critical */ }
+}
+
+async function viewHistoryImport(seq, id, carOverride = null) {
+  dropViewer();
+  const v = await api(`/api/history-imports/${id}${carOverride ? `?car=${encodeURIComponent(carOverride)}` : ''}`);
+  if (stale(seq)) return;
+  document.title = 'Import service history · Garage';
+  const done = v.status !== 'pending';
+  const back = v.car ? `#/car/${v.car.id}/history` : '#/';
+  const file = v.files?.[0];
+  const entryRow = e => {
+    const on = !done && !e.duplicate && !e.imported;
+    return `<label class="hi-entry${e.duplicate || e.imported ? ' dup' : ''}" data-key="${h(e.key)}">
+      <input type="checkbox" name="key" value="${h(e.key)}" ${on ? 'checked' : ''} ${done ? 'disabled' : ''} aria-label="Import ${h(fmtDate(e.date))} ${h(e.shop || '')}">
+      <span class="grow"><span class="hi-when">${fmtDate(e.date)}${e.mileage != null ? ` · ${miles(e.mileage)}` : ''}${e.type === 'inspection' ? ' · <span class="pill unknown">inspection</span>' : ''}</span>
+        <span class="hi-shop">${h([e.shop, e.location].filter(Boolean).join(', ') || 'Unknown source')}</span>
+        <span class="hi-items">${e.items.map(i => h(i)).join(' · ')}</span>
+        ${e.matched.length ? `<span class="hi-chips">${e.matched.map(m => `<span class="chip">✓ ${h(m.name)}</span>`).join('')}</span>` : ''}
+        ${e.imported ? '<span class="pill ok">imported</span>' : ''}
+        ${e.duplicate ? `<span class="pill soon" title="${h(e.duplicate.title || '')}">${e.duplicate.why === 'imported' ? 'imported before' : 'already in history'}</span> <span class="small muted">${h(e.duplicate.title || '')} (${fmtDate(e.duplicate.date)})</span>` : ''}
+        ${e.warn ? `<span class="small hi-warn">${h(e.warn)}</span>` : ''}</span></label>`;
+  };
+  app.innerHTML = `<div class="car-head"><a class="btn ghost sm" href="${back}">‹ ${v.car ? h(v.car.nickname) : 'Garage'}</a><div><h1>${done ? 'Service history import' : 'Import service history'}</h1>
+      <div class="ymm small">${v.provider === 'carfax' ? 'CARFAX report' : 'History report'}${file ? ` · <a href="/api/files/${file.id}" target="_blank" rel="noopener">${h(file.filename)}</a>` : ''} · from ${h(v.source === 'email' ? `email${v.from ? ` (${v.from})` : ''}` : 'the app')} · ${fmtTs(v.created_at)}</div></div></div>
+    ${v.status === 'imported' ? `<div class="card rc-done">Imported ${v.imported_count} record${v.imported_count === 1 ? '' : 's'} into the ${h(v.car?.nickname || '')} history. <a href="${back}">Open the history ›</a></div>` : ''}
+    ${v.status === 'discarded' ? '<div class="card rc-done">This import was discarded.</div>' : ''}
+    ${v.parse_status === 'parsing' ? '<div class="card rc-warn"><span class="spinner" aria-hidden="true"></span> Still reading this report… <button class="btn sm" id="hi-reload">Refresh</button></div>' : ''}
+    ${v.parse_status === 'failed' || (v.error && !done) ? `<div class="card rc-warn"><strong>${v.parse_status === 'failed' ? "Couldn't read the report." : 'Part of the report may be missing.'}</strong> <span class="small">${h(v.error || '')}</span>${done ? '' : '<div style="margin-top:8px"><button class="btn sm" id="hi-retry">Try again</button></div>'}</div>` : ''}
+    <div class="card hi-head">
+      <div class="field"><label for="hi-car">Vehicle</label><select id="hi-car" ${done ? 'disabled' : ''}>${v.car ? '' : '<option value="">Pick the vehicle…</option>'}${v.cars.map(c => `<option value="${c.id}" ${c.id === v.car?.id ? 'selected' : ''}>${h(c.nickname)} (${h(c.label)})</option>`).join('')}</select></div>
+      <p class="small" style="margin:6px 0 0">Report VIN: <strong>${h(v.vin || 'not found')}</strong>${v.vehicle?.make ? ` · ${h([v.vehicle.year, v.vehicle.make, v.vehicle.model, v.vehicle.trim].filter(Boolean).join(' '))}` : ''}${v.car?.how === 'VIN' ? ' · <span class="pill ok">VIN matches</span>' : ''}</p>
+      ${v.flags.length ? `<ul class="hi-flags">${v.flags.map(f => `<li>${h(f.msg)}</li>`).join('')}</ul>` : ''}
+      ${v.offer_vin && !done ? `<label class="check"><input type="checkbox" id="hi-vin" checked> Save VIN ${h(v.vin)} to the ${h(v.car.nickname)}</label>` : ''}
+      <p class="small muted" style="margin:8px 0 0">${v.counts.entries} service record${v.counts.entries === 1 ? '' : 's'}${v.counts.duplicates ? ` · ${v.counts.duplicates} already in the history (unticked)` : ''}${v.dropped ? ` · ${v.dropped} skipped (no date in the report)` : ''}. Ticked records become history entries; jobs with a ✓ count as done (only when newer than what's there).</p>
+    </div>
+    ${done ? '' : `<div class="row hi-all"><button type="button" class="btn sm" data-all="1">Tick all new</button><button type="button" class="btn sm ghost" data-all="0">Untick all</button></div>`}
+    <form id="hi-form" class="hi-list">${v.entries.length ? v.entries.map(entryRow).join('') : '<p class="muted">No service records found.</p>'}</form>
+    ${v.notes.length ? `<div class="card hi-notes"><h2>Other events <span class="small muted">(not added as services)</span></h2>${v.notes.map(n => `<div class="hi-note"><span class="hi-when">${fmtDate(n.date)}${n.mileage != null ? ` · ${miles(n.mileage)}` : ''}</span> ${pill(...NOTE_LABEL[n.type] || NOTE_LABEL.other)}<div>${h(n.items.join(' · '))}</div>${n.shop ? `<div class="small muted">${h([n.shop, n.location].filter(Boolean).join(', '))}</div>` : ''}</div>`).join('')}</div>` : ''}
+    ${done ? '' : `<div class="rc-bar"><button type="button" class="btn ghost danger" id="hi-discard">Discard</button><button type="button" class="btn primary" id="hi-go">Import</button></div>`}`;
+  document.getElementById('hi-reload')?.addEventListener('click', () => render());
+  if (v.parse_status === 'parsing') setTimeout(() => { if (location.hash === `#/history-import/${id}`) render(); }, 5000);
+  document.getElementById('hi-retry')?.addEventListener('click', safe(async e => { e.target.disabled = true; e.target.textContent = 'Reading…'; try { await api(`/api/history-imports/${id}/reparse`, { method: 'POST', body: {} }); } finally { render(); } }));
+  if (done) return;
+  const form = document.getElementById('hi-form'), go = document.getElementById('hi-go');
+  const count = () => { const n = form.querySelectorAll('input[name=key]:checked').length; go.textContent = `Import ${n} entr${n === 1 ? 'y' : 'ies'}`; go.disabled = !n && !document.getElementById('hi-vin')?.checked; };
+  count();
+  form.onchange = count;
+  document.getElementById('hi-vin')?.addEventListener('change', count);
+  document.querySelector('.hi-all').onclick = e => { const b = e.target.closest('[data-all]'); if (!b) return; form.querySelectorAll('input[name=key]').forEach(x => { x.checked = b.dataset.all === '1' && !x.closest('.dup'); }); count(); };
+  document.getElementById('hi-car').onchange = e => { const seq2 = ++renderSeq; viewHistoryImport(seq2, id, e.target.value).catch(err => toast(err.message)); };
+  document.getElementById('hi-discard').onclick = () => modal('Discard this import?', '<p>Nothing is added to the history, and the uploaded report is deleted.</p>', {
+    submit: 'Discard', danger: true, onSubmit: async () => { await api(`/api/history-imports/${id}/discard`, { method: 'POST', body: {} }); toast('Discarded', true); location.hash = back; },
+  });
+  go.onclick = safe(async () => {
+    const carId = document.getElementById('hi-car').value;
+    if (!carId) { toast('Pick the vehicle first'); document.getElementById('hi-car').focus(); return; }
+    const keys = [...form.querySelectorAll('input[name=key]:checked')].map(x => x.value);
+    go.disabled = true; go.textContent = 'Importing…';
+    try {
+      const r = await api(`/api/history-imports/${id}/import`, { method: 'POST', body: { keys, car_id: carId, save_vin: !!document.getElementById('hi-vin')?.checked } });
+      toast(`Imported ${r.imported} entr${r.imported === 1 ? 'y' : 'ies'}${r.marked_done?.length ? ` · ${r.marked_done.length} job${r.marked_done.length > 1 ? 's' : ''} updated` : ''}${r.vin_saved ? ' · VIN saved' : ''}`, true);
+      location.hash = `#/car/${carId}/history`;
+    } finally { go.disabled = false; count(); }
+  });
+}
+
+/** One clean page of every service, newest first (print CSS), to hand to a buyer or type into the myCARFAX app. */
+async function viewHistoryPrint(seq, id) {
+  dropViewer();
+  const d = await api(`/api/cars/${id}`);
+  if (stale(seq)) return;
+  const c = d.car;
+  document.title = `${c.nickname} service history`;
+  const names = Object.fromEntries(d.items.map(i => [i.id, i.name]));
+  const hasCost = d.services.some(s => s.cost_cents != null);
+  let withCost = store.get('print-costs') === '1' && hasCost;
+  const draw = () => {
+    const rows = d.services.map(s => {
+      const done = s.item_ids.map(i => names[i]).filter(n => n && !s.title.toLowerCase().includes(n.toLowerCase()));
+      return `<tr><td class="nw">${fmtDate(s.date)}</td><td class="nw num">${s.mileage != null ? Number(s.mileage).toLocaleString('en-US') : '—'}${s.hours != null ? `<br>${hrs(s.hours)}` : ''}</td>
+        <td>${s.diy ? 'Owner (DIY)' : h(s.shop || '—')}</td><td><strong>${h(s.title)}</strong>${done.length ? `<div class="pr-sub">${h(done.join(' · '))}</div>` : ''}${s.source === 'carfax' ? '<div class="pr-sub">From CARFAX record</div>' : ''}</td>
+        ${withCost ? `<td class="nw num">${s.cost_cents != null ? money(s.cost_cents) : ''}</td>` : ''}</tr>`;
+    }).join('');
+    app.innerHTML = `<div class="pr-tools no-print"><a class="btn ghost sm" href="#/car/${c.id}/history">‹ ${h(c.nickname)}</a>
+        ${hasCost ? `<label class="check"><input type="checkbox" id="pr-cost" ${withCost ? 'checked' : ''}> Include costs</label>` : ''}
+        <button type="button" class="btn primary sm" id="pr-go">Print / save as PDF</button></div>
+      <article class="print-sheet">
+        <header><h1>Service history</h1><div class="pr-car">${h(ymm(c))}${c.nickname && !ymm(c).includes(c.nickname) ? ` <span class="pr-nick">(${h(c.nickname)})</span>` : ''}</div>
+          <dl><div><dt>VIN</dt><dd>${h(c.vin || '—')}</dd></div><div><dt>Current ${usesHours(c) ? 'reading' : 'mileage'}</dt><dd>${reading(c)}${c.mileage_updated_at ? ` <span class="pr-sub">(${fmtDate(c.mileage_updated_at)})</span>` : ''}</dd></div>
+            <div><dt>Records</dt><dd>${d.services.length}</dd></div><div><dt>Printed</dt><dd>${fmtDate(todayLocal())}</dd></div></dl></header>
+        ${d.services.length ? `<table><thead><tr><th>Date</th><th class="num">Miles</th><th>Shop</th><th>Work done</th>${withCost ? '<th class="num">Cost</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>` : '<p>No service history recorded yet.</p>'}
+      </article>`;
+    document.getElementById('pr-go').onclick = () => window.print();
+    const cb = document.getElementById('pr-cost');
+    if (cb) cb.onchange = () => { withCost = cb.checked; store.set('print-costs', withCost ? '1' : '0'); draw(); };
+  };
+  draw();
+}
 // poll pending AI notes while the page that shows them is open
 let pollTimer = null, pollCount = 0;
 function pollAi(ids) {
@@ -451,6 +585,7 @@ async function mountCar(el, car, { key, dir = 0, garage = true, onSwipe, focusEl
 // ---------------------------------------------------------------- router
 const routes = [
   [/^#?\/?$/, viewGarage],
+  [/^#\/car\/([\w-]+)\/history\/print$/, viewHistoryPrint],
   [/^#\/car\/([\w-]+)(?:\/(\w+))?$/, viewCar],
   [/^#\/due$/, viewDue],
   [/^#\/inbox$/, viewInbox],
@@ -458,6 +593,7 @@ const routes = [
   [/^#\/catchup\/([\w-]+)$/, viewCatchup],
   [/^#\/new-car$/, viewNewCar],
   [/^#\/receipt\/([\w-]+)$/, viewReceipt],
+  [/^#\/history-import\/([\w-]+)$/, viewHistoryImport],
   [/^#\/diagnose\/([\w-]+)(?:\/([\w-]+))?$/, viewDiagnoseStart],
   [/^#\/diag\/([\w-]+)$/, viewDiag],
 ];
@@ -822,11 +958,14 @@ async function tabHistory(el, d, reload) {
   const names = Object.fromEntries(d.items.map(i => [i.id, i.name]));
   const total = d.services.reduce((n, s) => n + (s.cost_cents || 0), 0);
   el.innerHTML = `<div class="section-title" style="margin-top:0"><h2>Service history</h2><span class="row" style="gap:8px">${scanBtn(d.car.id, 'sm', 'Scan receipt')}<button class="btn sm primary" id="log">Log service</button></span></div>
+    <div class="row hi-actions">${CONFIG.ai === false ? '' : `<button type="button" class="btn sm" id="hi-import">${HIST_ICON} Import service history (CARFAX PDF)</button>`}<a class="btn sm" href="#/car/${d.car.id}/history/print">Print / save as PDF</a></div>
+    <div id="hi-pending"></div>
     ${total ? `<p class="small muted">Total recorded: ${money(total)}</p>` : ''}
     ${d.services.length ? d.services.map(s => { const dg = (d.diagnoses || []).find(x => x.service_id === s.id); return `<article class="svc${dg ? ' dg-svc' : ''}" data-id="${s.id}">
       <div class="row" style="align-items:baseline"><span class="when">${fmtDate(s.date)}${s.mileage != null ? ` · ${miles(s.mileage)}` : ''}${s.hours != null ? ` · ${hrs(s.hours)}` : ''}</span><strong style="flex:1">${h(s.title)}</strong>
         <span class="small muted">${s.diy ? 'DIY' : h(s.shop || '')}${s.cost_cents != null ? ` · ${money(s.cost_cents)}` : ''}</span></div>
       ${dg ? `<div><span class="chip dg-chip">${DIAG_ICON} guided diagnosis</span> <a class="small" href="#/diag/${dg.session_id}">Open the checks ›</a></div>` : ''}
+      ${s.source === 'carfax' ? `<div><span class="chip">CARFAX record</span>${s.import_id ? ` <a class="small" href="#/history-import/${s.import_id}">From the import ›</a>` : ''}</div>` : ''}
       ${s.details ? `<div class="details">${h(s.details)}</div>` : ''}
       ${s.parts ? `<div class="small"><span class="muted">Parts:</span> ${h(s.parts)}</div>` : ''}
       ${s.item_ids.length ? `<div>${s.item_ids.map(i => `<span class="chip">${h(names[i] || 'item')}</span>`).join('')}</div>` : ''}
@@ -834,6 +973,9 @@ async function tabHistory(el, d, reload) {
       <div class="row" style="margin-top:8px"><button class="btn sm" data-act="edit">Edit</button><label class="btn sm">Add receipt<input type="file" accept="image/*,application/pdf" multiple class="sr" data-act="file"></label><button class="btn sm danger" data-act="del">Delete</button></div>
     </article>`; }).join('') : '<p class="muted">No history yet.</p>'}`;
   document.getElementById('log').onclick = () => logService(d, {}, reload);
+  const hiBtn = document.getElementById('hi-import');
+  if (hiBtn) hiBtn.onclick = () => openHistoryUpload(d.car.id);
+  fillPendingImports(document.getElementById('hi-pending'), d.car.id);
   el.onclick = safe(async e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const s = d.services.find(x => x.id === b.closest('[data-id]').dataset.id);

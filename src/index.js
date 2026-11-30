@@ -41,7 +41,7 @@ const SECURITY_HEADERS = {
 // home-screen icon, manifest and the push service worker are public: iOS fetches them without the session cookie
 const PUBLIC_ASSETS = new Set(['/styles.css', '/favicon.svg', '/robots.txt', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/sw.js']);
 // Raw-body uploads (the only writes that aren't JSON)
-const UPLOAD_RE = /^\/api\/(services\/[\w-]+\/files|todos\/[\w-]+\/files|diagnoses\/[\w-]+\/photos|cars\/[\w-]+\/(scans|photos|model)|receipts)$/;   // /api/receipts: multipart
+const UPLOAD_RE = /^\/api\/(services\/[\w-]+\/files|todos\/[\w-]+\/files|diagnoses\/[\w-]+\/photos|cars\/[\w-]+\/(scans|photos|model)|receipts|history-imports)$/;   // /api/receipts, /api/history-imports: multipart
 
 /** Per-request configuration from env (vars come from garage.config.json). */
 export function configure(env, origin) {

@@ -24,6 +24,14 @@ Other sign-in modes locally: `--mode=none` (also `cloudflare-access` / `oidc` wi
 ```bash
 npm test             # Node unit tests (node:sqlite as D1, faked Workers AI) + the research worker's Python tests
 ```
+Service-history import fixture: `test/fixtures/history/make_carfax.py` renders a synthetic CARFAX-style report (made-up
+VIN with a valid check digit, made-up shops) to PDF with headless Chrome, plus an .eml; `carfax-sample.txt` is the
+PDF's text as the Docker build reads it (unpdf). The mock AI reads that text by pattern, so the demo, the e2e and
+Docker with `AI_PROVIDER=mock` (which reads PDF text with unpdf) run the whole import without a model.
+
+Cloudflare deploys: `npm run deploy` runs `scripts/migrate-remote.mjs` between configure and `wrangler deploy`. It
+applies the D1 migrations, then checks `wrangler d1 migrations list DB --remote` and stops the deploy (non-zero exit)
+on a failed, declined or still-pending migration. `npm run db:check` runs the check alone.
 
 End to end against local `wrangler dev` (sign-in, VIN decode via the public NHTSA API, add car, catch-up, logging,
 symptoms with the mock AI note, .glb upload, the full MCP OAuth flow and every main tool, guided diagnosis, the

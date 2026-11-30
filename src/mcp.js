@@ -155,7 +155,7 @@ async function call(env, ctx, name, a, who) {
         overdue: d.items.filter(i => i.status === 'overdue').map(i => ({ item: i.name, status: i.label })),
         due_soon: d.items.filter(i => i.status === 'soon').map(i => ({ item: i.name, status: i.label })),
         unknown_last_done: d.items.filter(i => i.status === 'unknown').map(i => i.name),
-        recent_services: d.services.slice(0, 10).map(s => ({ date: s.date, mileage: s.mileage, title: s.title, details: s.details, cost: s.cost_cents != null ? s.cost_cents / 100 : null, shop: s.diy ? 'DIY' : s.shop })),
+        recent_services: d.services.slice(0, 10).map(s => ({ date: s.date, mileage: s.mileage, title: s.title, details: s.details, cost: s.cost_cents != null ? s.cost_cents / 100 : null, shop: s.diy ? 'DIY' : s.shop, ...(s.source ? { source: s.source } : {}) })),
         latest_scan: latestScan ? { date: latestScan.scan_date || new Date(latestScan.received_at * 1000).toISOString().slice(0, 10), mileage: latestScan.mileage, codes: latestScan.codes.map(k => ({ code: k.code, description: k.description, module: k.module, status: k.status })), analysis: scanAnalysis(latestScan) } : null,
       };
     }

@@ -142,7 +142,7 @@ or `127.0.0.1:8787:8787`): anyone reaching the port directly could fake the forw
 ## AI
 
 The in-app mechanic, the "first things to check" note on new symptoms and scan-code to-dos, guided diagnosis plans
-written by AI, the scan analysis, and reading receipts and scan reports use the AI provider. Research (recalls, TSBs, known issues) is always done by your
+written by AI, the scan analysis, and reading receipts, scan reports and service-history (CARFAX) reports use the AI provider. Research (recalls, TSBs, known issues) is always done by your
 own Claude, not by this setting.
 
 | `AI_PROVIDER` | Cost | Set |
@@ -192,9 +192,10 @@ AI_VISION_MODEL=qwen2.5vl:7b
 
 ## Email-in (IMAP)
 
-Forward receipts and scan-tool reports to a mailbox the garage polls; each one goes through the same pipeline as
-Cloudflare Email Routing: sender allowlist (Settings → Email-in in the app), DMARC/SPF verdicts from the receiving
-provider's `Authentication-Results`, then receipt or scan report.
+Forward receipts, scan-tool reports and CARFAX / service-history PDFs to a mailbox the garage polls; each one goes
+through the same pipeline as Cloudflare Email Routing: sender allowlist (Settings → Email-in in the app), DMARC/SPF
+verdicts from the receiving provider's `Authentication-Results`, then receipt, scan report or history report (a
+history report waits under "Service history to review" on the car's History tab).
 1. Make a mailbox **only the garage reads** (e.g. a new Gmail/Fastmail/iCloud address, or a folder your filters move
    mail into). Use a provider that adds `Authentication-Results` (Gmail, Fastmail, iCloud, Outlook.com do).
    Gmail/iCloud/Outlook need an **app password** for IMAP.

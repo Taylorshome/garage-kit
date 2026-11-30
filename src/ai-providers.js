@@ -186,7 +186,7 @@ const disabled = {
 export function makeProviderAi(env, hooks = {}) {
   const p = String(env.AI_PROVIDER || 'none').trim().toLowerCase();
   const local = localToMarkdown(hooks);
-  if (p === 'mock') return mockAi;
+  if (p === 'mock') return hooks.pdfToText ? { ...mockAi, toMarkdown: local } : mockAi;   // Docker: real PDF text (unpdf), canned answers
   if (p === 'cloudflare-rest') return cloudflareRest(env, hooks);
   if (p === 'openai-compatible' || p === 'openai' || p === 'ollama') return { ...openAiCompatible(env, hooks), toMarkdown: local };
   if (p === 'anthropic') return { ...anthropic(env, hooks), toMarkdown: local };

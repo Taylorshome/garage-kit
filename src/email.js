@@ -7,6 +7,7 @@ import { aiOff, parseJsonLoose, runWithFallback, textOf } from './ai.js';
 import { putBlob, putFile, safeName } from './store.js';
 import { newId, nowSec } from './util.js';
 import { RECEIPT_TYPES, createReceipt, emailKind } from './receipts.js';
+import { createHistoryImport, historyReplyText } from './history-import.js';
 import { analysisReplyLines, analyzeScan, markAnalysisRunning, queueAnalysis } from './scan-analysis.js';
 
 // Absolute links in replies: set per request (index.js) from APP_ORIGIN.
@@ -326,12 +327,13 @@ export async function handleEmail(message, env) {
   const base = { subject: parsed.subject || '', text: parsed.text || '', html: parsed.html || '', attachments };
   let kind = emailKind(base);
   const pdfs = attachments.filter(a => /pdf/i.test(a.mimeType || ''));
-  if (pdfs.length && !/\b(receipt|invoice|order|scan|topdon|topscan|diagnos\w*|dtc|obd)\b/i.test(base.subject)) {
+  if (pdfs.length && !/\b(receipt|invoice|order|scan|topdon|topscan|diagnos\w*|dtc|obd|carfax|autocheck|vehicle history|service history)\b/i.test(base.subject)) {
     const extra = [];
     for (const a of pdfs.slice(0, 3)) extra.push(await toText(env, { ...a, mimeType: 'application/pdf' }) || '');
     kind = emailKind({ ...base, extraText: extra.join('\n') });
   }
   if (kind === 'receipt') return handleReceiptEmail(message, env, parsed, { from, attachments });
+  if (kind === 'history') return handleHistoryEmail(message, env, parsed, { from, attachments });
   const r = await processReport(env, {
     from, subject: parsed.subject || '', text: parsed.text || '', html: parsed.html || '', attachments, rawBytes,
     // Cloudflare replies to the sender, so the reply can carry the analysis; Docker (IMAP) sends no reply: queue it
@@ -364,4 +366,26 @@ async function handleReceiptEmail(message, env, parsed, { from, attachments }) {
   console.log(`email receipt ${res.receipt.id} ${res.duplicate ? '(duplicate)' : ''} car=${res.receipt.car?.nickname || '?'}`);
   try { await sendReply(message, env, parsed.subject, receiptReplyText(res)); } catch (e) { console.warn('reply skipped:', e.message); }
   return { kind: 'receipt', ...res };
+}
+
+// ---------- vehicle history reports by email (CARFAX report / myCARFAX service history PDF) -> pending history import
+// (Cloudflare Email Routing replies with the review link; Docker's IMAP email-in sends no reply: it shows on the History tab)
+async function handleHistoryEmail(message, env, parsed, { from, attachments }) {
+  const files = attachments.filter(a => /pdf/i.test(a.mimeType || '') || /\.pdf$/i.test(a.filename || '')).slice(0, 4)
+    .map(a => ({ name: a.filename || 'report.pdf', mime: 'application/pdf', data: a.content }));
+  const m = await env.DB.prepare('SELECT id, name FROM members WHERE email = ?1 COLLATE NOCASE').bind(from).first();
+  let res;
+  try {
+    res = await createHistoryImport(env, {
+      source: 'email', files, text: files.length ? '' : parsed.text || '', html: files.length ? '' : parsed.html || '', from, subject: parsed.subject || '',
+      member: { id: m?.id || null, name: `${m?.name || from} by email` },
+    });
+  } catch (e) {
+    console.warn('email history import failed:', e.message);
+    try { await sendReply(message, env, parsed.subject, `Got the report, but couldn't import it: ${e.message}`); } catch { /* no reply on Docker */ }
+    return { kind: 'history', error: e.message };
+  }
+  console.log(`email history import ${res.import.id} ${res.duplicate ? '(duplicate)' : ''} car=${res.import.car?.nickname || '?'}`);
+  try { await sendReply(message, env, parsed.subject, historyReplyText(res)); } catch (e) { console.warn('reply skipped:', e.message); }
+  return { kind: 'history', ...res };
 }

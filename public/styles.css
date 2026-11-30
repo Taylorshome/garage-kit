@@ -588,3 +588,32 @@ body.has-noauth-warning .site-disclaimer { margin-bottom: 140px; }
 .scan-analysis .code { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: var(--amber); }
 .scan-analysis ol, .scan-analysis ul { margin: .2em 0 .6em; padding-left: 1.3em; }
 .ai-off .scan-analysis, .ai-off [data-act="analyze"] { display: none !important; }
+/* ---------- service-history import (CARFAX PDF) + printable history ---------- */
+.hi-actions { gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.hi-head .field select { width: 100%; }
+.hi-flags { margin: 8px 0 0; padding-left: 18px; color: var(--amber); }
+.hi-all { gap: 8px; margin: 12px 0 8px; }
+.hi-list { display: block; }
+.hi-entry { display: flex; gap: 12px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; cursor: pointer; min-width: 0; }
+.hi-entry input { width: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--accent); }
+.hi-entry .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hi-entry.dup { opacity: .78; border-style: dashed; }
+.hi-when { font-family: var(--display); font-weight: 700; color: var(--accent); letter-spacing: .05em; }
+.hi-shop { font-weight: 600; overflow-wrap: anywhere; } .hi-items { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.hi-chips .chip { margin: 2px 4px 0 0; } .hi-warn { color: var(--amber); }
+.hi-notes { margin-top: 14px; } .hi-notes h2 { font-size: 1.1rem; }
+.hi-note { padding: 8px 0; border-top: 1px solid #ffffff10; } .hi-note:first-of-type { border-top: 0; }
+.pr-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.print-sheet { background: #fff; color: #111; border-radius: 10px; padding: 24px; font-size: .92rem; }
+.print-sheet h1 { color: #111; margin: 0; font-size: 1.6rem; } .print-sheet .pr-car { font-size: 1.15rem; font-weight: 600; margin: 2px 0 10px; }
+.print-sheet .pr-nick, .print-sheet .pr-sub { color: #555; font-size: .82rem; font-weight: 400; }
+.print-sheet dl { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0 0 16px; } .print-sheet dt { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: #555; } .print-sheet dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.print-sheet table { width: 100%; border-collapse: collapse; } .print-sheet th, .print-sheet td { text-align: left; vertical-align: top; padding: 6px 6px; border-bottom: 1px solid #ccc; }
+.print-sheet th { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: #444; border-bottom: 2px solid #333; }
+.print-sheet .num { text-align: right; } .print-sheet .nw { white-space: nowrap; } .print-sheet tr { break-inside: avoid; }
+@media (max-width: 600px) { .print-sheet { padding: 14px; font-size: .82rem; } .print-sheet th, .print-sheet td { padding: 5px 3px; } }
+@media print {
+  .no-print, .site-foot, .fab { display: none !important; }
+  html:has(.print-sheet), body:has(.print-sheet) { background: #fff !important; } body:has(.print-sheet) main { padding: 0; max-width: none; }
+  .print-sheet { padding: 0; border-radius: 0; font-size: 10pt; }
+}

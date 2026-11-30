@@ -125,8 +125,11 @@ Fix anything it reports and re-run until it's clean.
 ## 5. Deploy (ask first)
 
 ```bash
-npm run deploy         # = configure + D1 migrations on their account + wrangler deploy
+npm run deploy         # = configure + D1 migrations on their account (applied, then checked) + wrangler deploy
 ```
+Answer yes to wrangler's migration prompt. It must print `✅ No migrations to apply` before `wrangler deploy` runs; if
+it stops with "✖ ... NOT applied" or "migrations apply failed", nothing was deployed: show the error and fix it first.
+Don't pipe it through `grep` / `tail` (that hides a failed migration).
 
 Note the URL it prints (`https://<worker>.<subdomain>.workers.dev`, or their custom domain). If it says the
 workers.dev subdomain isn't registered, send them to Dashboard -> Workers & Pages to pick one, then re-run.

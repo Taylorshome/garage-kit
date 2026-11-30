@@ -169,3 +169,31 @@ test('VIN decode maps NHTSA vPIC fields and a body type', async () => {
     assert.equal(d.engine, '3.0L V6'); assert.equal(d.transmission, '5-speed Automatic'); assert.equal(d.error, null);
   } finally { globalThis.fetch = real; }
 });
+
+// ---------------------------------------------------------------- Cloudflare deploy: an unapplied migration stops it
+import { checkMigrationList } from '../scripts/migrate-remote.mjs';
+import { spawnSync as spawnMig } from 'node:child_process';
+import { chmodSync as chmodMig, mkdtempSync as mkdtempMig, writeFileSync as writeMig } from 'node:fs';
+import { tmpdir as tmpdirMig } from 'node:os';
+import { join as joinMig } from 'node:path';
+test('migrate-remote: only "No migrations to apply" passes; pending, failed or declined migrations stop the deploy', () => {
+  assert.deepEqual(checkMigrationList('\u001b[32m✅ No migrations to apply!\u001b[0m'), { ok: true, pending: [], unknown: false });
+  const pend = checkMigrationList('Migrations to be applied:\n┌──────────────────────┐\n│ name │\n│ 0015_vehicle_types.sql │\n│ 0017_history_imports.sql │\n└──┘');
+  assert.equal(pend.ok, false); assert.deepEqual(pend.pending, ['0015_vehicle_types.sql', '0017_history_imports.sql']);
+  assert.equal(checkMigrationList('✘ [ERROR] A request to the Cloudflare API failed').unknown, true);
+  // the script itself, with a fake wrangler: declined prompt (apply exits 0, list still pending) -> exit 1; failed apply -> its exit code
+  const dir = mkdtempMig(joinMig(tmpdirMig(), 'gk-mig-'));
+  const fake = (name, applyExit, listOut) => {
+    const f = joinMig(dir, name);
+    writeMig(f, `#!/bin/sh\nif [ "$3" = apply ]; then exit ${applyExit}; fi\nprintf '%s\\n' "${listOut}"\n`);
+    chmodMig(f, 0o755);
+    return f;
+  };
+  const run = bin => spawnMig(process.execPath, ['scripts/migrate-remote.mjs'], { env: { ...process.env, GARAGE_WRANGLER: bin }, encoding: 'utf8' });
+  assert.equal(run(fake('ok.sh', 0, '✅ No migrations to apply!')).status, 0);
+  const declined = run(fake('declined.sh', 0, 'Migrations to be applied: 0017_history_imports.sql'));
+  assert.equal(declined.status, 1); assert.match(declined.stderr, /NOT applied.*0017_history_imports\.sql/s);
+  assert.equal(run(fake('failed.sh', 3, '')).status, 3);
+  const check = spawnMig(process.execPath, ['scripts/migrate-remote.mjs', '--check'], { env: { ...process.env, GARAGE_WRANGLER: fake('chk.sh', 9, '✅ No migrations to apply!') }, encoding: 'utf8' });
+  assert.equal(check.status, 0);   // --check never runs apply
+});

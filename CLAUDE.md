@@ -44,7 +44,7 @@ Read the skill file before acting; they contain the exact commands and the safet
 
 - `src/` Worker: `index.js` (routing, OAuth provider, cron/email entry), `docker.js` (the Docker entry: AI provider +
   internal routes), `ai-providers.js` (AI_PROVIDER: openai-compatible / anthropic / cloudflare-rest / none), `auth.js` (password / none / Cloudflare Access /
-  OIDC), `api.js` (JSON API), `mcp.js` (MCP tools), `diagnosis.js`, `receipts.js`, `email.js`, `notify.js` + `push.js` +
+  OIDC), `api.js` (JSON API), `mcp.js` (MCP tools), `diagnosis.js`, `receipts.js`, `history-import.js` (CARFAX / service-history PDF -> review -> services), `email.js`, `notify.js` + `push.js` +
   `scheduled.js` (notifications), `scan-analysis.js` (AI read of each scan report + the background AI queue: Cloudflare's
   every-minute cron, Docker's server), `research-jobs.js` (research queue), `mechanic.js` + `answer.js` (AI mechanic),
   `vehicle.js` (vehicle types, starter schedules per type, JASO flag, parts sources, vPIC mapping; pure), `due.js`
@@ -52,7 +52,7 @@ Read the skill file before acting; they contain the exact commands and the safet
   per-type diagnosis plans, e.g. UTV CVT belt and overheating).
 - `public/` the app (no build step): `app.js`, `car3d.js` (procedural body styles, optional uploaded .glb),
   `vehicles3d.js` (procedural motorcycles, UTV, ATV), `cars.js` (SVG fallback), `sw.js` (push).
-- `scripts/` `configure.mjs` (garage.config.json -> wrangler.jsonc), `secrets.mjs`, `add-car.mjs`, `load-research.mjs`
+- `scripts/` `configure.mjs` (garage.config.json -> wrangler.jsonc), `migrate-remote.mjs` (apply + verify D1 migrations; part of `npm run deploy`), `secrets.mjs`, `add-car.mjs`, `load-research.mjs`
   (+ `loader-safety.mjs`), `seed-demo.mjs`, `backup.mjs`, `e2e-local.mjs`.
 - `docker/` the container runtime: `server.mjs` (Miniflare/workerd, migrations, cron, AI queue, proxy, IMAP, health),
   `config.mjs` (env -> bindings, generated secrets), `outbound.mjs` (SSRF filter), `migrate.mjs`, `imap.mjs`,

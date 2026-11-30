@@ -60,6 +60,35 @@ export function parseJsonLoose(text) {
 }
 
 /**
+ * A JSON object out of a model answer, tolerant of what local models do: <think> blocks left in the content,
+ * ```json fences, prose before or after, trailing commas, curly quotes. Returns the first object for which
+ * prefer(o) is true (or the first object at all), else null. Used by scan analysis and service-history import.
+ */
+export function parseJsonTolerant(text, prefer = () => true) {
+  let t = String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '');
+  const close = t.lastIndexOf('</think>');
+  if (close >= 0) t = t.slice(close + 8);                  // an unopened / unbalanced think block: keep what follows it
+  t = t.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+  const tryParse = src => { try { return JSON.parse(src); } catch { try { return JSON.parse(src.replace(/,\s*([}\]])/g, '$1')); } catch { return null; } } };
+  const candidates = [];
+  const loose = parseJsonLoose(t);
+  if (loose) candidates.push(loose);
+  // every balanced {...} in the text, in order
+  for (let start = t.indexOf('{'); start >= 0 && candidates.length < 20; start = t.indexOf('{', start + 1)) {
+    let depth = 0, inStr = false, esc = false;
+    for (let i = start; i < t.length; i++) {
+      const c = t[i];
+      if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { const o = tryParse(t.slice(start, i + 1)); if (o && typeof o === 'object') candidates.push(o); break; }
+    }
+  }
+  const objs = candidates.filter(o => o && typeof o === 'object' && !Array.isArray(o));
+  return objs.find(o => prefer(o)) || objs[0] || null;
+}
+
+/**
  * Turn a Workers AI SSE stream (OpenAI chunk format, or legacy {response}) into callbacks.
  * Reasoning deltas are reported as ticks only (never shown or stored).
  * Returns { finish, usage, timedOut }: finish is the last finish_reason seen ("stop", "length", ... or null);

@@ -3,6 +3,54 @@
 All notable changes to Garage kit. Versions follow [semantic versioning](https://semver.org); each release has a
 Docker image at `ghcr.io/taylorshome/garage-kit:<version>` and a GitHub Release with these notes.
 
+## [0.2.2] - 2026-11-30
+
+Service-history import from a CARFAX PDF, a printable service history, and safer Cloudflare deploys.
+
+### Added
+- **Service-history import (CARFAX PDF)**: on a vehicle's History tab, **Import service history (CARFAX PDF)**, or
+  email the PDF in (Cloudflare Email Routing, or Docker's IMAP email-in). The AI reads every dated record of the report
+  (long reports in overlapping parts, a few at a time) and each record is checked against the report text: a date that
+  isn't printed drops the record, an odometer that isn't printed is blanked, the VIN must be printed and pass its check
+  digit. A review page (`#/history-import/<id>`) shows each record (date, miles, shop and city, the work, the schedule
+  jobs it completes, an "already in history" badge for records near a logged service or imported before) to tick;
+  accidents, damage, title, owner and registration records are listed as notes and never imported. **Import** turns
+  the ticked records into services marked "CARFAX record": a job's last done only moves forward, each odometer reading
+  goes into the mileage log, the vehicle's odometer only goes up, and the report's VIN can be saved to a vehicle that
+  has none. The same PDF again returns the same import, and a newer report's already-imported records are skipped, so
+  nothing is ever duplicated. MCP `get_car` shows `source: "carfax"` on imported services.
+  - Nothing talks to CARFAX (no public API, and scraping it is against its terms): you download the PDF yourself.
+  - The vehicle is matched by VIN, then year/make/model from the report header, then the public NHTSA VIN decoder
+    (`vpic.nhtsa.dot.gov`, already used for Add a vehicle; Docker's outbound filter allows it as before).
+  - Email: a subject with CARFAX / AutoCheck / "vehicle history" / "service history", or a PDF that reads like one,
+    is a history report; shop invoices that say "reported to CARFAX" stay receipts, Topdon reports stay scans.
+  - Works with every `AI_PROVIDER`, local models included (the same tolerant JSON reading as scan analysis,
+    `reasoning_effort: low` where the provider accepts it). With `AI_PROVIDER=none` the import button is hidden.
+  - `AI_PROVIDER=mock` (the demo, tests, CI) reads the report text by pattern, so the whole import runs without a
+    model; Docker's mock now reads PDF text with unpdf like the real providers.
+- **Printable service history**: History tab -> **Print / save as PDF**: one clean sheet with the vehicle, VIN, current
+  reading and every service newest first; costs only with **Include costs**.
+
+### Fixed
+- Receipts: a **cabin air filter** line ("Cabin air filter replaced") no longer also marks the **engine air filter**
+  done.
+- A service's job could show the wrong "last done" when two services on the same date were logged in the same second
+  (a stable tie-break; this was also the occasional e2e failure "log_service with hours marks the oil done by hours").
+- Cloudflare deploys: `npm run deploy` now stops before `wrangler deploy` when a D1 migration fails, when wrangler's
+  migration prompt is answered "no" (wrangler exits 0 then), or when `wrangler d1 migrations list --remote` still shows
+  a pending migration (new `scripts/migrate-remote.mjs`; `npm run db:check` runs the check alone). Previously a skipped
+  migration could leave the new code running on an old database.
+
+### Upgrade notes
+- One new migration, `0017_history_imports.sql` (a new `history_imports` table, and new columns on `services` and
+  `files`; nothing is changed or removed).
+- **Docker / Unraid**: the container applies it on start after copying `/data/state` to
+  `/data/backups/<time>-before-0017_history_imports/`. On `:0.2` or `:latest`, just pull and re-create the container
+  (Unraid: Check for Updates).
+- **Cloudflare**: run the update skill ("update my garage"), or `git pull && npm ci && npm run deploy`. Answer yes to
+  the migration prompt; the deploy now checks that `✅ No migrations to apply` before it deploys, and stops with an
+  error otherwise. Afterwards `npm run db:check` should also say `✅ No migrations to apply`.
+
 ## [0.2.1] - 2026-11-30
 
 Scan analysis, and the mechanic's first checks for scan-tool codes.

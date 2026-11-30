@@ -30,8 +30,15 @@ description: Pull upstream changes to this Garage kit and redeploy safely - chec
    ```
    Stop if tests fail; show the failure.
 6. **Configure + secrets:** `npm run configure` then `npm run secrets` (only sets what's missing; never prints values).
-7. **Deploy (ask first):** `npm run deploy` = configure + `wrangler d1 migrations apply DB --remote` + `wrangler deploy`.
-   Migrations only add tables/columns; they never delete data.
+7. **Deploy (ask first):** `npm run deploy` = configure + `scripts/migrate-remote.mjs` (`wrangler d1 migrations apply DB
+   --remote`, then a check with `wrangler d1 migrations list DB --remote`) + `wrangler deploy`. Migrations only add
+   tables/columns; they never delete data. Answer **yes** when wrangler asks to apply migrations. Run it as it is: never
+   pipe it through `grep`, `head` or `tail` (that hides a failed migration's exit code).
+   - It must print `✅ No migrations to apply` before `wrangler deploy` starts. If it stops with "✖ ... NOT applied" or
+     "migrations apply failed", nothing was deployed: show the user the error, fix it, and run `npm run deploy` again.
+   - Afterwards confirm with `npm run db:check` (the same check alone): it must say `✅ No migrations to apply`. If it
+     lists a migration, the app is running against an older database; apply it (`npm run db:migrate`) before anything
+     else.
 8. **Check:** open the app (and `curl -sI https://<their app>/`), and in a Claude chat with the connector try "what's
    due?". If the research worker is installed, it updates with the repo: run `python3 research-worker/worker.py status`.
 9. If something is wrong after deploying: `npx wrangler rollback` returns to the previous Worker version (the database
